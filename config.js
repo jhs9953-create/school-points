@@ -4,6 +4,7 @@
 // - service_role 키는 절대 입력하지 마세요. (브라우저에 공개되는 파일입니다)
 // - 관리자 이메일(jhs9953@gmail.com)은 서버 SQL이 기준이라 여기에 적지 않습니다.
 window.SCHOOL_POINTS_CONFIG = {
-  SUPABASE_URL: "",
-  SUPABASE_ANON_KEY: ""
+  SUPABASE_URL: "https://ktxynswiraimetshfcal.supabase.co",
+  SUPABASE_ANON_KEY: "sb_publishable_m-mkN1zNJX9QoNu2i5ln0A_YgfXDZnz"
 };
+
