@@ -1,0 +1,1172 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>교내 상벌점제 시스템</title>
+<style>
+  :root{--bg:#f4f6f8;--card:#fff;--ink:#1c2733;--muted:#64748b;--line:#dbe2ea;
+    --brand:#1d4ed8;--brand2:#0f766e;--reward:#15803d;--reward-bg:#dcfce7;
+    --penalty:#b91c1c;--penalty-bg:#fee2e2;--warn:#b45309;--warn-bg:#fef3c7;--radius:12px}
+  *{box-sizing:border-box}
+  body{margin:0;font-family:"Pretendard","Malgun Gothic","Apple SD Gothic Neo",system-ui,sans-serif;background:var(--bg);color:var(--ink)}
+  header{background:linear-gradient(120deg,#1e3a8a,#0f766e);color:#fff;padding:14px 20px;display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between}
+  header h1{font-size:20px;margin:0}
+  header .sub{font-size:12px;opacity:.85;margin-top:2px}
+  .badge{display:inline-block;padding:2px 10px;border-radius:999px;font-size:12px;font-weight:700;background:#facc15;color:#713f12}
+  .badge.live{background:#bbf7d0;color:#14532d}
+  .head-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:13px}
+  main{max-width:1180px;margin:0 auto;padding:18px 14px 60px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:18px;margin-bottom:16px}
+  .card h2{margin:0 0 12px;font-size:17px}
+  .card h3{margin:16px 0 8px;font-size:15px}
+  .muted{color:var(--muted);font-size:13px}
+  .tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:14px}
+  .tab{border:1px solid var(--line);background:#fff;padding:9px 16px;border-radius:999px;cursor:pointer;font-size:14px;font-weight:600}
+  .tab.active{background:var(--brand);color:#fff;border-color:var(--brand)}
+  .tab .count{background:var(--penalty);color:#fff;border-radius:999px;padding:0 7px;font-size:12px;margin-left:5px}
+  button{cursor:pointer;border:1px solid var(--line);background:#fff;border-radius:8px;padding:8px 14px;font-size:14px;font-weight:600}
+  button:hover{filter:brightness(.97)}
+  button.primary{background:var(--brand);color:#fff;border-color:var(--brand)}
+  button.teal{background:var(--brand2);color:#fff;border-color:var(--brand2)}
+  button.danger{background:var(--penalty);color:#fff;border-color:var(--penalty)}
+  button.small{padding:4px 10px;font-size:12px}
+  button:disabled{opacity:.5;cursor:not-allowed}
+  input,select,textarea{border:1px solid var(--line);border-radius:8px;padding:8px 10px;font-size:14px;font-family:inherit;background:#fff}
+  label{font-size:13px;font-weight:600;display:block;margin-bottom:4px}
+  .row{display:flex;gap:10px;flex-wrap:wrap;align-items:end}
+  .row>div{display:flex;flex-direction:column}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px}
+  .stat{background:#fff;border:1px solid var(--line);border-radius:var(--radius);padding:16px}
+  .stat .num{font-size:30px;font-weight:800;line-height:1.1}
+  .stat .lbl{color:var(--muted);font-size:13px;margin-top:2px}
+  table{width:100%;border-collapse:collapse;font-size:14px}
+  th,td{border-bottom:1px solid var(--line);padding:8px 6px;text-align:left;vertical-align:middle}
+  th{color:var(--muted);font-size:12px;white-space:nowrap}
+  .table-wrap{overflow-x:auto}
+  .pill{display:inline-block;padding:1px 9px;border-radius:999px;font-size:12px;font-weight:700;white-space:nowrap}
+  .pill.reward{background:var(--reward-bg);color:var(--reward)}
+  .pill.penalty{background:var(--penalty-bg);color:var(--penalty)}
+  .pill.warn{background:var(--warn-bg);color:var(--warn)}
+  .pill.gray{background:#e2e8f0;color:#475569}
+  .pill.blue{background:#dbeafe;color:#1d4ed8}
+  .cancelled{opacity:.55;text-decoration:line-through}
+  .bar-row{display:grid;grid-template-columns:90px 1fr 110px;gap:10px;align-items:center;margin:6px 0;font-size:13px}
+  .bar-track{background:#e8edf2;border-radius:6px;height:16px;display:flex;overflow:hidden}
+  .bar-reward{background:#22c55e;height:100%}
+  .bar-penalty{background:#ef4444;height:100%}
+  .notice{border-radius:var(--radius);padding:12px 16px;margin-bottom:14px;font-size:14px}
+  .notice.demo{background:#fef9c3;border:1px solid #facc15}
+  .notice.info{background:#eff6ff;border:1px solid #bfdbfe}
+  .notice.error{background:#fef2f2;border:1px solid #fecaca;color:#991b1b}
+  .auth-wrap{max-width:460px;margin:30px auto}
+  .auth-wrap .card{padding:24px}
+  .auth-wrap input{width:100%;margin-bottom:12px}
+  .auth-wrap button.primary{width:100%;padding:11px}
+  .link-btn{border:none;background:none;color:var(--brand);padding:4px;font-weight:600}
+  #toast{position:fixed;bottom:22px;left:50%;transform:translateX(-50%);background:#111827;color:#fff;
+    padding:12px 20px;border-radius:10px;font-size:14px;display:none;z-index:99;max-width:90vw;text-align:center}
+  .modal-back{position:fixed;inset:0;background:rgba(15,23,42,.55);display:none;align-items:center;justify-content:center;z-index:50;padding:14px}
+  .modal{background:#fff;border-radius:14px;padding:22px;width:100%;max-width:560px;max-height:90vh;overflow:auto}
+  .modal h3{margin-top:0}
+  .modal input,.modal select,.modal textarea{width:100%;margin-bottom:12px}
+  .hidden{display:none!important}
+  .lookup-cards{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:14px 0}
+  .lookup-cards .stat{text-align:center}
+  @media(max-width:640px){.bar-row{grid-template-columns:64px 1fr 86px}header h1{font-size:17px}}
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>교내 상벌점제 시스템</h1>
+    <div class="sub">상점·벌점 부여와 학생·학부모 조회</div>
+  </div>
+  <div class="head-actions">
+    <span id="modeBadge" class="badge">확인 중</span>
+    <span id="profileInfo"></span>
+    <button id="btnGoLookup" class="small">학생·학부모 조회</button>
+    <button id="btnLogout" class="small hidden">로그아웃</button>
+  </div>
+</header>
+
+<main>
+  <div id="globalNotice"></div>
+
+  <section id="authView" class="auth-wrap hidden">
+    <div class="card">
+      <h2 id="authTitle">교사 로그인</h2>
+      <div id="signupNameWrap" class="hidden">
+        <label for="authName">이름</label>
+        <input id="authName" type="text" placeholder="예: 홍길동" autocomplete="name">
+      </div>
+      <label for="authEmail">이메일</label>
+      <input id="authEmail" type="email" placeholder="teacher@school.kr" autocomplete="email">
+      <label for="authPassword">비밀번호</label>
+      <input id="authPassword" type="password" placeholder="6자 이상" autocomplete="current-password">
+      <button id="btnAuthSubmit" class="primary">로그인</button>
+      <p class="muted" style="text-align:center;margin:12px 0 0">
+        <span id="authSwitchText">처음이신가요?</span>
+        <button id="btnAuthSwitch" class="link-btn">교사 가입 신청</button>
+      </p>
+      <p class="muted">가입 후 관리자 승인이 완료되어야 학생·기록 데이터에 접근할 수 있습니다.</p>
+    </div>
+  </section>
+
+  <section id="pendingView" class="auth-wrap hidden">
+    <div class="card" style="text-align:center">
+      <h2 id="pendingTitle">승인 대기 중</h2>
+      <p class="muted" id="pendingText">관리자 승인이 완료되면 시스템을 사용할 수 있습니다.</p>
+      <div class="row" style="justify-content:center">
+        <button id="btnRecheck" class="primary">승인 상태 다시 확인</button>
+      </div>
+    </div>
+  </section>
+
+  <section id="lookupView" class="hidden">
+    <div class="card" style="max-width:680px;margin:0 auto">
+      <h2>학생·학부모 상벌점 조회</h2>
+      <p class="muted">학년도·학년·반·번호와 개인 조회 코드를 입력하세요. 본인 내역만 표시됩니다. 조회 후 아래에서 기억하기 쉬운 코드로 직접 바꿀 수 있습니다. 코드를 잊어버렸다면 담임 선생님께 재발급을 요청하세요.</p>
+      <div class="row">
+        <div><label>학년도</label><input id="lkYear" type="number" style="width:100px"></div>
+        <div><label>학년</label><input id="lkGrade" type="number" min="1" max="6" style="width:76px"></div>
+        <div><label>반</label><input id="lkClass" type="number" min="1" style="width:76px"></div>
+        <div><label>번호</label><input id="lkNo" type="number" min="1" style="width:76px"></div>
+        <div style="flex:1;min-width:160px"><label>조회 코드</label><input id="lkCode" type="text" placeholder="발급받은 코드" style="width:100%" autocomplete="off"></div>
+        <button id="btnLookup" class="primary">조회</button>
+      </div>
+      <div id="lookupResult"></div>
+      <p style="margin-top:16px"><button id="btnBackFromLookup" class="link-btn">← 교사 화면으로 돌아가기</button></p>
+    </div>
+  </section>
+
+  <section id="appView" class="hidden">
+    <nav class="tabs" id="mainTabs">
+      <button class="tab active" data-tab="dashboard">대시보드</button>
+      <button class="tab" data-tab="grant">학생·부여</button>
+      <button class="tab" data-tab="records">내역</button>
+      <button class="tab" data-tab="rules">기준표</button>
+      <button class="tab hidden" data-tab="admin" id="adminTabBtn">관리</button>
+    </nav>
+    <div id="tab-dashboard"></div>
+    <div id="tab-grant" class="hidden"></div>
+    <div id="tab-records" class="hidden"></div>
+    <div id="tab-rules" class="hidden"></div>
+    <div id="tab-admin" class="hidden"></div>
+  </section>
+</main>
+
+<div class="modal-back" id="modalBack"><div class="modal" id="modalBox"></div></div>
+<div id="toast"></div>
+
+<script src="config.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script>
+"use strict";
+const $ = (s) => document.querySelector(s);
+const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) =>
+  ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const todayStr = () => { const d = new Date(); return d.getFullYear() + "-" +
+  String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); };
+let toastTimer = null;
+function toast(msg) {
+  const t = $("#toast"); t.textContent = msg; t.style.display = "block";
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.style.display = "none", 3400);
+}
+function showNotice(html, type) {
+  $("#globalNotice").innerHTML = html ? `<div class="notice ${type || "info"}">${html}</div>` : "";
+}
+function openModal(html) { $("#modalBox").innerHTML = html; $("#modalBack").style.display = "flex"; }
+function closeModal() { $("#modalBack").style.display = "none"; $("#modalBox").innerHTML = ""; }
+$("#modalBack").addEventListener("click", (e) => { if (e.target === e.currentTarget) closeModal(); });
+
+const cfg = window.SCHOOL_POINTS_CONFIG || {};
+const normUrl = (u) => String(u || "").trim().replace(/\/+$/, "").replace(/\/rest\/v1$/, "");
+const SUPABASE_URL = normUrl(cfg.SUPABASE_URL);
+const SUPABASE_ANON_KEY = String(cfg.SUPABASE_ANON_KEY || "").trim();
+const DEMO = !SUPABASE_URL || !SUPABASE_ANON_KEY;
+let sb = null;
+if (!DEMO && window.supabase) sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+const state = {
+  profile: null, students: [], rules: [], records: [], teachers: [],
+  settings: { caution_penalty: 10, counsel_penalty: 20, exemplary_total: 20 },
+  selected: new Set(),
+  filter: { year: "", grade: "", classNo: "", q: "", activeOnly: true },
+  recFilter: { kind: "", from: "", to: "", q: "" },
+  importRows: [], issuedCodes: []
+};
+const isAdmin = () => !!(state.profile && state.profile.role === "admin");
+const kindLabel = (k) => k === "reward" ? "상점" : "벌점";
+const studentLabel = (s) => `${s.grade}학년 ${s.class_no}반 ${s.student_no}번 ${s.name}`;
+
+/* ================= 데모 데이터 (운영 모드와 섞이지 않음) ================= */
+function demoData() {
+  const year = new Date().getFullYear();
+  const names = ["김민준","이서연","박지훈","최하은","정도윤","강수아","윤태양","한지민",
+                 "오준혁","서예린","문태오","배소율","신현우","고다은","장시우","임채원",
+                 "홍건우","전지아","남기현","송유나"];
+  const students = [];
+  let n = 0;
+  for (const grade of [1, 2, 3]) for (const classNo of [1, 2]) {
+    for (let no = 1; no <= 4 && n < names.length; no++, n++) {
+      students.push({ id: "demo-s" + (n + 1), school_year: year, grade, class_no: classNo,
+        student_no: no, name: names[n], is_active: true,
+        view_code_issued_at: null, failed_attempts: 0, locked_until: null });
+    }
+  }
+  const ruleSeed = [
+    ["reward","선행","친구를 돕는 선행",2],["reward","봉사","교내 봉사활동 참여",2],
+    ["reward","수업","수업 참여 우수",1],["reward","환경","교실·복도 환경 정리",1],
+    ["reward","모범","학교 행사 모범 참여",3],
+    ["penalty","출결","지각",1],["penalty","복장","복장 규정 위반",1],
+    ["penalty","수업","수업 방해",2],["penalty","생활","무단 이탈",3],
+    ["penalty","생활","전자기기 사용 규정 위반",2]
+  ];
+  const rules = ruleSeed.map((r, i) => ({ id: "demo-r" + (i + 1), kind: r[0], category: r[1],
+    name: r[2], points: r[3], is_active: true, sort_order: (i + 1) * 10 }));
+  const records = [];
+  const ym = todayStr().slice(0, 8);
+  const plan = [[0,4],[0,0],[0,1],[0,2],[1,2],[2,8],[2,5],[3,0],[4,1],[5,6],[5,8],
+                [6,4],[7,3],[8,7],[9,2],[10,9],[11,0],[12,6],[13,1],[14,8],[15,2],[16,4]];
+  plan.forEach((p, i) => {
+    const s = students[p[0]], r = rules[p[1]];
+    records.push({ id: "demo-rec" + (i + 1), student_id: s.id, rule_id: r.id, kind: r.kind,
+      category_snapshot: r.category, rule_name_snapshot: r.name, points_snapshot: r.points,
+      record_date: ym + String(Math.min(28, 2 + i)).padStart(2, "0"), memo: "",
+      teacher_id: "demo-admin", teacher_email_snapshot: "demo@school.kr",
+      teacher_name_snapshot: "데모 관리자", created_at: new Date().toISOString(),
+      cancelled_at: null, cancelled_by: null, cancel_reason: null });
+  });
+  // 주의·상담 단계 예시가 보이도록 벌점 누적 학생 2명 추가 기록
+  [[2,8],[2,7],[2,9],[2,8],[5,8],[5,9],[5,7]].forEach((p, i) => {
+    const s = students[p[0]], r = rules[p[1]];
+    records.push({ id: "demo-recx" + i, student_id: s.id, rule_id: r.id, kind: r.kind,
+      category_snapshot: r.category, rule_name_snapshot: r.name, points_snapshot: r.points,
+      record_date: ym + String(3 + i).padStart(2, "0"), memo: "데모 누적 예시",
+      teacher_id: "demo-admin", teacher_email_snapshot: "demo@school.kr",
+      teacher_name_snapshot: "데모 관리자", created_at: new Date().toISOString(),
+      cancelled_at: null, cancelled_by: null, cancel_reason: null });
+  });
+  // 모범 단계 예시
+  for (let i = 0; i < 5; i++) {
+    const s = students[0], r = rules[4];
+    records.push({ id: "demo-recy" + i, student_id: s.id, rule_id: r.id, kind: r.kind,
+      category_snapshot: r.category, rule_name_snapshot: r.name, points_snapshot: r.points,
+      record_date: ym + String(4 + i).padStart(2, "0"), memo: "데모 누적 예시",
+      teacher_id: "demo-admin", teacher_email_snapshot: "demo@school.kr",
+      teacher_name_snapshot: "데모 관리자", created_at: new Date().toISOString(),
+      cancelled_at: null, cancelled_by: null, cancel_reason: null });
+  }
+  records.sort((a, b) => b.record_date.localeCompare(a.record_date));
+  return { students, rules, records,
+    teachers: [
+      { id: "demo-admin", email: "demo@school.kr", display_name: "데모 관리자", role: "admin", status: "approved" },
+      { id: "demo-t1", email: "teacher1@school.kr", display_name: "김교사", role: "teacher", status: "pending" },
+      { id: "demo-t2", email: "teacher2@school.kr", display_name: "이교사", role: "teacher", status: "approved" }
+    ] };
+}
+
+/* ================= 계산 ================= */
+function totalsMap() {
+  const m = new Map();
+  for (const s of state.students) m.set(s.id, { reward: 0, penalty: 0 });
+  for (const r of state.records) {
+    if (r.cancelled_at) continue;
+    const t = m.get(r.student_id); if (!t) continue;
+    if (r.kind === "reward") t.reward += r.points_snapshot; else t.penalty += r.points_snapshot;
+  }
+  return m;
+}
+function stageOf(t) {
+  const st = state.settings;
+  if (t.penalty >= st.counsel_penalty) return { label: "상담 필요", cls: "penalty" };
+  if (t.penalty >= st.caution_penalty) return { label: "주의", cls: "warn" };
+  if (t.reward - t.penalty >= st.exemplary_total) return { label: "모범", cls: "reward" };
+  return { label: "일반", cls: "gray" };
+}
+const studentById = (id) => state.students.find((s) => s.id === id);
+
+/* ================= 화면 전환 ================= */
+function showView(name) {
+  for (const v of ["authView", "pendingView", "lookupView", "appView"])
+    $("#" + v).classList.toggle("hidden", v !== name);
+  $("#btnLogout").classList.toggle("hidden", DEMO || name === "authView");
+}
+function switchTab(tab) {
+  document.querySelectorAll("#mainTabs .tab").forEach((b) =>
+    b.classList.toggle("active", b.dataset.tab === tab));
+  for (const t of ["dashboard", "grant", "records", "rules", "admin"])
+    $("#tab-" + t).classList.toggle("hidden", t !== tab);
+  renderAll();
+}
+document.querySelectorAll("#mainTabs .tab").forEach((b) =>
+  b.addEventListener("click", () => switchTab(b.dataset.tab)));
+
+function renderAll() {
+  renderHeader(); renderDashboard(); renderGrant(); renderRecords(); renderRules(); renderAdmin();
+}
+function renderHeader() {
+  const badge = $("#modeBadge");
+  badge.textContent = DEMO ? "데모 모드 · 가짜 데이터" : "운영 모드";
+  badge.classList.toggle("live", !DEMO);
+  $("#profileInfo").textContent = state.profile
+    ? `${state.profile.display_name || ""} ${state.profile.email}${isAdmin() ? " (관리자)" : ""}` : "";
+  $("#adminTabBtn").classList.toggle("hidden", !isAdmin());
+  const pending = state.teachers.filter((t) => t.status === "pending").length;
+  $("#adminTabBtn").innerHTML = "관리" + (pending ? `<span class="count">${pending}</span>` : "");
+}
+
+/* ================= 대시보드 ================= */
+function renderDashboard() {
+  const totals = totalsMap();
+  const active = state.students.filter((s) => s.is_active);
+  const ym = todayStr().slice(0, 7);
+  const monthRecs = state.records.filter((r) => !r.cancelled_at && r.record_date.startsWith(ym));
+  const monthReward = monthRecs.filter((r) => r.kind === "reward").length;
+  const monthPenalty = monthRecs.filter((r) => r.kind === "penalty").length;
+  const st = state.settings;
+  const caution = active.filter((s) => { const t = totals.get(s.id);
+    return t.penalty >= st.caution_penalty && t.penalty < st.counsel_penalty; });
+  const counsel = active.filter((s) => totals.get(s.id).penalty >= st.counsel_penalty);
+  const exemplary = active.filter((s) => { const t = totals.get(s.id);
+    return t.reward - t.penalty >= st.exemplary_total; });
+
+  const classStats = new Map();
+  for (const s of active) {
+    const key = `${s.grade}-${s.class_no}`;
+    if (!classStats.has(key)) classStats.set(key, { reward: 0, penalty: 0 });
+    const c = classStats.get(key), t = totals.get(s.id);
+    c.reward += t.reward; c.penalty += t.penalty;
+  }
+  const maxVal = Math.max(1, ...[...classStats.values()].map((c) => c.reward + c.penalty));
+  const bars = [...classStats.entries()].sort().map(([key, c]) => `
+    <div class="bar-row"><span>${esc(key.replace("-", "학년 "))}반</span>
+      <div class="bar-track">
+        <div class="bar-reward" style="width:${c.reward / maxVal * 100}%"></div>
+        <div class="bar-penalty" style="width:${c.penalty / maxVal * 100}%"></div>
+      </div><span>상 ${c.reward} · 벌 ${c.penalty}</span></div>`).join("");
+
+  const stageList = (list) => list.length
+    ? list.map((s) => { const t = totals.get(s.id);
+        return `<div>${esc(studentLabel(s))} <span class="muted">(상 ${t.reward} · 벌 ${t.penalty} · 합계 ${t.reward - t.penalty})</span></div>`; }).join("")
+    : `<div class="muted">해당 학생이 없습니다.</div>`;
+
+  const recent = state.records.slice(0, 10).map((r) => {
+    const s = studentById(r.student_id);
+    return `<tr class="${r.cancelled_at ? "cancelled" : ""}">
+      <td>${esc(r.record_date)}</td><td>${s ? esc(studentLabel(s)) : "(삭제된 학생)"}</td>
+      <td><span class="pill ${r.kind}">${kindLabel(r.kind)} ${r.points_snapshot}</span></td>
+      <td>${esc(r.rule_name_snapshot)}</td><td>${esc(r.teacher_name_snapshot || r.teacher_email_snapshot)}</td></tr>`;
+  }).join("");
+
+  $("#tab-dashboard").innerHTML = `
+    <div class="grid">
+      <div class="stat"><div class="num">${active.length}</div><div class="lbl">재학 학생</div></div>
+      <div class="stat"><div class="num" style="color:var(--reward)">${monthReward}</div><div class="lbl">이번 달 상점 건수</div></div>
+      <div class="stat"><div class="num" style="color:var(--penalty)">${monthPenalty}</div><div class="lbl">이번 달 벌점 건수</div></div>
+      <div class="stat"><div class="num" style="color:var(--warn)">${caution.length + counsel.length}</div>
+        <div class="lbl">주의·상담 단계 (주의 ${caution.length} · 상담 ${counsel.length})</div></div>
+      <div class="stat"><div class="num" style="color:var(--reward)">${exemplary.length}</div><div class="lbl">모범 단계</div></div>
+    </div>
+    <div class="card" style="margin-top:16px"><h2>학년·반별 누계</h2>
+      ${bars || '<p class="muted">학생 명단이 없습니다. 관리 탭에서 명단을 등록하세요.</p>'}
+      <p class="muted">단계 기준: 벌점 누계 ${st.caution_penalty}점 이상 주의 · ${st.counsel_penalty}점 이상 상담 필요 · 합계 +${st.exemplary_total}점 이상 모범${isAdmin() ? " (관리 탭에서 변경 가능)" : ""}</p>
+    </div>
+    <div class="grid">
+      <div class="card"><h2>상담 필요 학생</h2>${stageList(counsel)}
+        <h3>주의 학생</h3>${stageList(caution)}</div>
+      <div class="card"><h2>모범 학생</h2>${stageList(exemplary)}</div>
+    </div>
+    <div class="card"><h2>최근 내역</h2><div class="table-wrap"><table>
+      <thead><tr><th>날짜</th><th>학생</th><th>구분</th><th>항목</th><th>부여 교사</th></tr></thead>
+      <tbody>${recent || '<tr><td colspan="5" class="muted">아직 기록이 없습니다.</td></tr>'}</tbody>
+    </table></div></div>`;
+}
+
+/* ================= 학생·부여 ================= */
+function filteredStudents() {
+  const f = state.filter;
+  return state.students.filter((s) =>
+    (!f.year || s.school_year === Number(f.year)) &&
+    (!f.grade || s.grade === Number(f.grade)) &&
+    (!f.classNo || s.class_no === Number(f.classNo)) &&
+    (!f.activeOnly || s.is_active) &&
+    (!f.q || s.name.includes(f.q) || String(s.student_no) === f.q)
+  ).sort((a, b) => a.school_year - b.school_year || a.grade - b.grade ||
+                    a.class_no - b.class_no || a.student_no - b.student_no);
+}
+function renderGrant() {
+  const f = state.filter, totals = totalsMap();
+  const years = [...new Set(state.students.map((s) => s.school_year))].sort((a, b) => b - a);
+  const grades = [...new Set(state.students.map((s) => s.grade))].sort();
+  const classes = [...new Set(state.students.map((s) => s.class_no))].sort((a, b) => a - b);
+  const list = filteredStudents();
+  const opt = (v, cur, label) => `<option value="${v}" ${String(cur) === String(v) ? "selected" : ""}>${label}</option>`;
+  const activeRules = state.rules.filter((r) => r.is_active)
+    .sort((a, b) => a.kind.localeCompare(b.kind) || a.sort_order - b.sort_order);
+  const ruleOpts = ["reward", "penalty"].map((k) =>
+    `<optgroup label="${kindLabel(k)}">` + activeRules.filter((r) => r.kind === k)
+      .map((r) => `<option value="${esc(r.id)}">${esc(r.category ? r.category + " · " : "")}${esc(r.name)} (${r.points}점)</option>`).join("") +
+    "</optgroup>").join("");
+
+  const rows = list.map((s) => {
+    const t = totals.get(s.id), stage = stageOf(t);
+    return `<tr>
+      <td><input type="checkbox" class="stu-check" data-id="${esc(s.id)}" ${state.selected.has(s.id) ? "checked" : ""} ${s.is_active ? "" : "disabled"}></td>
+      <td>${s.school_year}</td><td>${s.grade}</td><td>${s.class_no}</td><td>${s.student_no}</td>
+      <td><strong>${esc(s.name)}</strong>${s.is_active ? "" : ' <span class="pill gray">비재학</span>'}</td>
+      <td style="color:var(--reward);font-weight:700">${t.reward}</td>
+      <td style="color:var(--penalty);font-weight:700">${t.penalty}</td>
+      <td><strong>${t.reward - t.penalty}</strong></td>
+      <td><span class="pill ${stage.cls}">${stage.label}</span></td>
+      <td>${isAdmin() ? `<button class="small" data-edit-student="${esc(s.id)}">수정</button>` : ""}</td>
+    </tr>`;
+  }).join("");
+
+  $("#tab-grant").innerHTML = `
+    <div class="card"><h2>학생 선택 후 상벌점 부여</h2>
+      <div class="row">
+        <div><label>학년도</label><select id="fYear">${opt("", f.year, "전체")}${years.map((y) => opt(y, f.year, y)).join("")}</select></div>
+        <div><label>학년</label><select id="fGrade">${opt("", f.grade, "전체")}${grades.map((g) => opt(g, f.grade, g + "학년")).join("")}</select></div>
+        <div><label>반</label><select id="fClass">${opt("", f.classNo, "전체")}${classes.map((c) => opt(c, f.classNo, c + "반")).join("")}</select></div>
+        <div><label>이름·번호 검색</label><input id="fQ" type="text" value="${esc(f.q)}" placeholder="이름 또는 번호"></div>
+        <div><label>&nbsp;</label><label style="font-weight:400"><input type="checkbox" id="fActive" ${f.activeOnly ? "checked" : ""}> 재학생만</label></div>
+        ${isAdmin() ? '<div><label>&nbsp;</label><button id="btnAddStudent">+ 학생 추가</button></div>' : ""}
+      </div>
+      <div class="row" style="margin-top:14px;background:#f8fafc;border:1px solid var(--line);border-radius:10px;padding:12px">
+        <div style="flex:1;min-width:220px"><label>기준 항목</label>
+          <select id="grantRule" style="width:100%">${ruleOpts || '<option value="">사용 중인 기준 항목이 없습니다</option>'}</select></div>
+        <div><label>날짜</label><input id="grantDate" type="date" value="${todayStr()}"></div>
+        <div style="flex:1;min-width:180px"><label>사유 메모 (선택)</label>
+          <input id="grantMemo" type="text" style="width:100%" placeholder="교사만 보는 메모"></div>
+        <button id="btnGrant" class="primary">선택 학생에게 부여 (<span id="selCount">${state.selected.size}</span>명)</button>
+      </div>
+      <div class="table-wrap" style="margin-top:12px"><table>
+        <thead><tr><th><input type="checkbox" id="checkAll"></th><th>학년도</th><th>학년</th><th>반</th><th>번호</th>
+        <th>이름</th><th>상점</th><th>벌점</th><th>합계</th><th>단계</th><th></th></tr></thead>
+        <tbody>${rows || '<tr><td colspan="11" class="muted">조건에 맞는 학생이 없습니다.</td></tr>'}</tbody>
+      </table></div>
+    </div>`;
+
+  const bind = (id, key, isCheck) => {
+    const el = $(id); if (!el) return;
+    el.addEventListener("change", () => { state.filter[key] = isCheck ? el.checked : el.value; renderGrant(); });
+  };
+  bind("#fYear", "year"); bind("#fGrade", "grade"); bind("#fClass", "classNo"); bind("#fActive", "activeOnly", true);
+  $("#fQ").addEventListener("input", (e) => { state.filter.q = e.target.value.trim();
+    const pos = e.target.selectionStart; renderGrant();
+    const el = $("#fQ"); el.focus(); el.setSelectionRange(pos, pos); });
+  document.querySelectorAll(".stu-check").forEach((c) => c.addEventListener("change", () => {
+    c.checked ? state.selected.add(c.dataset.id) : state.selected.delete(c.dataset.id);
+    $("#selCount").textContent = state.selected.size;
+  }));
+  $("#checkAll").addEventListener("change", (e) => {
+    list.filter((s) => s.is_active).forEach((s) =>
+      e.target.checked ? state.selected.add(s.id) : state.selected.delete(s.id));
+    renderGrant();
+  });
+  $("#btnGrant").addEventListener("click", doGrant);
+  const addBtn = $("#btnAddStudent");
+  if (addBtn) addBtn.addEventListener("click", () => studentModal(null));
+  document.querySelectorAll("[data-edit-student]").forEach((b) =>
+    b.addEventListener("click", () => studentModal(studentById(b.dataset.editStudent))));
+}
+
+async function doGrant() {
+  const ruleId = $("#grantRule").value;
+  const date = $("#grantDate").value || todayStr();
+  const memo = $("#grantMemo").value.trim();
+  if (!state.selected.size) return toast("부여할 학생을 먼저 선택하세요.");
+  if (!ruleId) return toast("기준 항목을 선택하세요.");
+  const rule = state.rules.find((r) => r.id === ruleId);
+  if (!confirm(`${state.selected.size}명에게 ${kindLabel(rule.kind)} '${rule.name}' ${rule.points}점을 부여할까요?`)) return;
+  try {
+    if (DEMO) {
+      for (const sid of state.selected) {
+        state.records.unshift({ id: "demo-rec-" + Date.now() + "-" + sid, student_id: sid,
+          rule_id: rule.id, kind: rule.kind, category_snapshot: rule.category,
+          rule_name_snapshot: rule.name, points_snapshot: rule.points, record_date: date,
+          memo, teacher_id: state.profile.id, teacher_email_snapshot: state.profile.email,
+          teacher_name_snapshot: state.profile.display_name, created_at: new Date().toISOString(),
+          cancelled_at: null, cancelled_by: null, cancel_reason: null });
+      }
+      toast(`${state.selected.size}명에게 부여했습니다. (데모)`);
+    } else {
+      const { data, error } = await sb.rpc("grant_points", {
+        p_student_ids: [...state.selected], p_rule_id: ruleId,
+        p_record_date: date, p_memo: memo });
+      if (error) throw error;
+      toast(`${data}명에게 부여했습니다.`);
+      await loadData();
+    }
+    state.selected.clear(); renderAll();
+  } catch (e) { toast("부여 실패: " + (e.message || e)); }
+}
+
+function studentModal(s) {
+  const year = s ? s.school_year : new Date().getFullYear();
+  openModal(`<h3>${s ? "학생 수정" : "학생 추가"}</h3>
+    <div class="row">
+      <div style="flex:1"><label>학년도</label><input id="mYear" type="number" value="${year}"></div>
+      <div style="flex:1"><label>학년</label><input id="mGrade" type="number" value="${s ? s.grade : 1}"></div>
+      <div style="flex:1"><label>반</label><input id="mClass" type="number" value="${s ? s.class_no : 1}"></div>
+      <div style="flex:1"><label>번호</label><input id="mNo" type="number" value="${s ? s.student_no : 1}"></div>
+    </div>
+    <label>이름</label><input id="mName" type="text" value="${s ? esc(s.name) : ""}">
+    <label style="font-weight:400"><input type="checkbox" id="mActive" ${!s || s.is_active ? "checked" : ""}> 재학 중</label>
+    <p class="muted">주민등록번호·전화번호는 입력하지 마세요.</p>
+    <div class="row" style="justify-content:flex-end;margin-top:10px">
+      <button onclick="closeModal()">닫기</button>
+      <button class="primary" id="mSave">저장</button>
+    </div>`);
+  $("#mSave").addEventListener("click", async () => {
+    const payload = { id: s ? s.id : null, school_year: Number($("#mYear").value),
+      grade: Number($("#mGrade").value), class_no: Number($("#mClass").value),
+      student_no: Number($("#mNo").value), name: $("#mName").value.trim(),
+      is_active: $("#mActive").checked };
+    if (!payload.name || !payload.school_year || !payload.grade || !payload.class_no || !payload.student_no)
+      return toast("모든 항목을 입력하세요.");
+    try {
+      if (DEMO) {
+        if (s) Object.assign(s, payload);
+        else state.students.push({ ...payload, id: "demo-s" + Date.now(),
+          view_code_issued_at: null, failed_attempts: 0, locked_until: null });
+      } else {
+        const { error } = await sb.rpc("admin_upsert_student", {
+          p_id: payload.id, p_school_year: payload.school_year, p_grade: payload.grade,
+          p_class_no: payload.class_no, p_student_no: payload.student_no,
+          p_name: payload.name, p_is_active: payload.is_active });
+        if (error) throw error;
+        await loadData();
+      }
+      closeModal(); renderAll(); toast("저장했습니다.");
+    } catch (e) { toast("저장 실패: " + (e.message || e)); }
+  });
+}
+
+/* ================= 내역 ================= */
+function filteredRecords() {
+  const f = state.recFilter;
+  return state.records.filter((r) => {
+    const s = studentById(r.student_id);
+    return (!f.kind || r.kind === f.kind) &&
+      (!f.from || r.record_date >= f.from) && (!f.to || r.record_date <= f.to) &&
+      (!f.q || (s && s.name.includes(f.q)) || r.rule_name_snapshot.includes(f.q));
+  });
+}
+function renderRecords() {
+  const f = state.recFilter, list = filteredRecords();
+  const rows = list.slice(0, 300).map((r) => {
+    const s = studentById(r.student_id);
+    const canCancel = !r.cancelled_at && (isAdmin() || r.teacher_id === state.profile.id);
+    return `<tr class="${r.cancelled_at ? "cancelled" : ""}">
+      <td>${esc(r.record_date)}</td><td>${s ? esc(studentLabel(s)) : "(학생 없음)"}</td>
+      <td><span class="pill ${r.kind}">${kindLabel(r.kind)} ${r.points_snapshot}</span></td>
+      <td>${esc(r.category_snapshot ? r.category_snapshot + " · " : "")}${esc(r.rule_name_snapshot)}
+        ${r.memo ? `<div class="muted">${esc(r.memo)}</div>` : ""}
+        ${r.cancelled_at ? `<div class="muted">취소: ${esc(r.cancel_reason || "")}</div>` : ""}</td>
+      <td>${esc(r.teacher_name_snapshot || r.teacher_email_snapshot)}</td>
+      <td>${canCancel ? `<button class="small" data-cancel="${esc(r.id)}">취소</button>` : ""}</td></tr>`;
+  }).join("");
+  $("#tab-records").innerHTML = `
+    <div class="card"><h2>부여 내역</h2>
+      <div class="row">
+        <div><label>구분</label><select id="rKind">
+          <option value="" ${!f.kind ? "selected" : ""}>전체</option>
+          <option value="reward" ${f.kind === "reward" ? "selected" : ""}>상점</option>
+          <option value="penalty" ${f.kind === "penalty" ? "selected" : ""}>벌점</option></select></div>
+        <div><label>시작일</label><input id="rFrom" type="date" value="${esc(f.from)}"></div>
+        <div><label>종료일</label><input id="rTo" type="date" value="${esc(f.to)}"></div>
+        <div><label>학생·항목 검색</label><input id="rQ" type="text" value="${esc(f.q)}"></div>
+        <button id="btnExportRecords">기간 내역 CSV 내려받기</button>
+      </div>
+      <p class="muted">총 ${list.length}건${list.length > 300 ? " (화면에는 최근 300건만 표시, CSV에는 전체 포함)" : ""} · 기록은 삭제되지 않고 취소 사유와 함께 남습니다.</p>
+      <div class="table-wrap"><table>
+        <thead><tr><th>날짜</th><th>학생</th><th>구분</th><th>항목</th><th>부여 교사</th><th></th></tr></thead>
+        <tbody>${rows || '<tr><td colspan="6" class="muted">내역이 없습니다.</td></tr>'}</tbody>
+      </table></div>
+    </div>`;
+  const bind = (id, key) => $(id).addEventListener("change", (e) => { state.recFilter[key] = e.target.value; renderRecords(); });
+  bind("#rKind", "kind"); bind("#rFrom", "from"); bind("#rTo", "to");
+  $("#rQ").addEventListener("input", (e) => { state.recFilter.q = e.target.value.trim();
+    const pos = e.target.selectionStart; renderRecords();
+    const el = $("#rQ"); el.focus(); el.setSelectionRange(pos, pos); });
+  $("#btnExportRecords").addEventListener("click", exportRecordsCsv);
+  document.querySelectorAll("[data-cancel]").forEach((b) =>
+    b.addEventListener("click", () => cancelModal(b.dataset.cancel)));
+}
+function cancelModal(recordId) {
+  openModal(`<h3>기록 취소</h3>
+    <p class="muted">기록은 삭제되지 않고, 취소 사유와 취소자가 함께 보존되며 누계에서 제외됩니다.</p>
+    <label>취소 사유 (필수)</label><textarea id="cancelReason" rows="3" placeholder="예: 다른 학생에게 잘못 부여"></textarea>
+    <div class="row" style="justify-content:flex-end">
+      <button onclick="closeModal()">닫기</button>
+      <button class="danger" id="btnDoCancel">취소 확정</button>
+    </div>`);
+  $("#btnDoCancel").addEventListener("click", async () => {
+    const reason = $("#cancelReason").value.trim();
+    if (!reason) return toast("취소 사유를 입력하세요.");
+    try {
+      if (DEMO) {
+        const r = state.records.find((x) => x.id === recordId);
+        r.cancelled_at = new Date().toISOString(); r.cancelled_by = state.profile.id; r.cancel_reason = reason;
+      } else {
+        const { error } = await sb.rpc("cancel_record", { p_record_id: recordId, p_reason: reason });
+        if (error) throw error;
+        await loadData();
+      }
+      closeModal(); renderAll(); toast("취소했습니다.");
+    } catch (e) { toast("취소 실패: " + (e.message || e)); }
+  });
+}
+
+/* ================= 기준표 ================= */
+function renderRules() {
+  const sorted = [...state.rules].sort((a, b) =>
+    a.kind.localeCompare(b.kind) || a.sort_order - b.sort_order || a.name.localeCompare(b.name));
+  const rows = sorted.map((r) => `<tr class="${r.is_active ? "" : "cancelled"}">
+    <td><span class="pill ${r.kind}">${kindLabel(r.kind)}</span></td>
+    <td>${esc(r.category)}</td><td><strong>${esc(r.name)}</strong></td>
+    <td>${r.points}점</td><td>${r.sort_order}</td>
+    <td>${r.is_active ? '<span class="pill blue">사용</span>' : '<span class="pill gray">미사용</span>'}</td>
+    <td>${isAdmin() ? `<button class="small" data-edit-rule="${esc(r.id)}">수정</button>` : ""}</td></tr>`).join("");
+  $("#tab-rules").innerHTML = `
+    <div class="card"><h2>상벌점 기준표</h2>
+      <p class="muted">기본 항목은 예시입니다. 학교 생활규정 기준표에 맞게 수정해 사용하세요.
+      ${isAdmin() ? "" : "기준표 수정은 관리자만 할 수 있습니다."}</p>
+      ${isAdmin() ? '<button id="btnAddRule" class="primary">+ 항목 추가</button>' : ""}
+      <div class="table-wrap" style="margin-top:12px"><table>
+        <thead><tr><th>구분</th><th>분류</th><th>항목</th><th>점수</th><th>정렬</th><th>상태</th><th></th></tr></thead>
+        <tbody>${rows || '<tr><td colspan="7" class="muted">기준 항목이 없습니다.</td></tr>'}</tbody>
+      </table></div>
+    </div>`;
+  const add = $("#btnAddRule");
+  if (add) add.addEventListener("click", () => ruleModal(null));
+  document.querySelectorAll("[data-edit-rule]").forEach((b) =>
+    b.addEventListener("click", () => ruleModal(state.rules.find((r) => r.id === b.dataset.editRule))));
+}
+function ruleModal(r) {
+  openModal(`<h3>${r ? "기준 항목 수정" : "기준 항목 추가"}</h3>
+    <label>구분</label><select id="mKind">
+      <option value="reward" ${r && r.kind === "reward" ? "selected" : ""}>상점</option>
+      <option value="penalty" ${r && r.kind === "penalty" ? "selected" : ""}>벌점</option></select>
+    <label>분류</label><input id="mCategory" type="text" value="${r ? esc(r.category) : ""}" placeholder="예: 선행, 출결">
+    <label>항목명</label><input id="mRuleName" type="text" value="${r ? esc(r.name) : ""}">
+    <div class="row">
+      <div style="flex:1"><label>점수 (양의 정수)</label><input id="mPoints" type="number" min="1" max="100" value="${r ? r.points : 1}"></div>
+      <div style="flex:1"><label>정렬 순서</label><input id="mSort" type="number" value="${r ? r.sort_order : 0}"></div>
+    </div>
+    <label style="font-weight:400"><input type="checkbox" id="mRuleActive" ${!r || r.is_active ? "checked" : ""}> 사용 중</label>
+    <div class="row" style="justify-content:flex-end;margin-top:10px">
+      <button onclick="closeModal()">닫기</button><button class="primary" id="mRuleSave">저장</button>
+    </div>`);
+  $("#mRuleSave").addEventListener("click", async () => {
+    const payload = { id: r ? r.id : null, kind: $("#mKind").value,
+      category: $("#mCategory").value.trim(), name: $("#mRuleName").value.trim(),
+      points: Number($("#mPoints").value), is_active: $("#mRuleActive").checked,
+      sort_order: Number($("#mSort").value) || 0 };
+    if (!payload.name || !(payload.points > 0)) return toast("항목명과 점수를 확인하세요.");
+    try {
+      if (DEMO) {
+        if (r) Object.assign(r, payload);
+        else state.rules.push({ ...payload, id: "demo-r" + Date.now() });
+      } else {
+        const { error } = await sb.rpc("admin_upsert_rule", {
+          p_id: payload.id, p_kind: payload.kind, p_category: payload.category,
+          p_name: payload.name, p_points: payload.points,
+          p_is_active: payload.is_active, p_sort_order: payload.sort_order });
+        if (error) throw error;
+        await loadData();
+      }
+      closeModal(); renderAll(); toast("저장했습니다.");
+    } catch (e) { toast("저장 실패: " + (e.message || e)); }
+  });
+}
+
+/* ================= CSV ================= */
+function parseCsv(text) {
+  text = text.replace(/^\uFEFF/, "");
+  const rows = []; let row = [], cell = "", inQ = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (inQ) {
+      if (c === '"' && text[i + 1] === '"') { cell += '"'; i++; }
+      else if (c === '"') inQ = false;
+      else cell += c;
+    } else if (c === '"') inQ = true;
+    else if (c === ",") { row.push(cell); cell = ""; }
+    else if (c === "\n" || c === "\r") {
+      if (c === "\r" && text[i + 1] === "\n") i++;
+      row.push(cell); cell = "";
+      if (row.some((v) => v.trim() !== "")) rows.push(row);
+      row = [];
+    } else cell += c;
+  }
+  row.push(cell);
+  if (row.some((v) => v.trim() !== "")) rows.push(row);
+  return rows;
+}
+function csvEscape(v) {
+  const s = String(v ?? "");
+  return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+}
+function downloadCsv(filename, rows) {
+  const body = "\uFEFF" + rows.map((r) => r.map(csvEscape).join(",")).join("\r\n");
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([body], { type: "text/csv;charset=utf-8" }));
+  a.download = filename; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+function exportTotalsCsv() {
+  const totals = totalsMap();
+  const rows = [["학년도","학년","반","번호","이름","재학여부","상점누계","벌점누계","합계","단계"]];
+  for (const s of [...state.students].sort((a, b) => a.grade - b.grade || a.class_no - b.class_no || a.student_no - b.student_no)) {
+    const t = totals.get(s.id);
+    rows.push([s.school_year, s.grade, s.class_no, s.student_no, s.name,
+      s.is_active ? "Y" : "N", t.reward, t.penalty, t.reward - t.penalty, stageOf(t).label]);
+  }
+  downloadCsv("학생_상벌점_누계.csv", rows);
+}
+function exportRecordsCsv() {
+  const rows = [["날짜","학년도","학년","반","번호","이름","구분","분류","항목","점수","사유메모","부여교사","취소여부","취소사유"]];
+  for (const r of filteredRecords()) {
+    const s = studentById(r.student_id) || {};
+    rows.push([r.record_date, s.school_year || "", s.grade || "", s.class_no || "",
+      s.student_no || "", s.name || "", kindLabel(r.kind), r.category_snapshot,
+      r.rule_name_snapshot, r.points_snapshot, r.memo,
+      r.teacher_name_snapshot || r.teacher_email_snapshot,
+      r.cancelled_at ? "취소" : "", r.cancel_reason || ""]);
+  }
+  downloadCsv("상벌점_내역.csv", rows);
+}
+
+/* ================= 관리 (관리자 전용) ================= */
+function renderAdmin() {
+  if (!isAdmin()) { $("#tab-admin").innerHTML = ""; return; }
+  const st = state.settings;
+  const teacherRows = state.teachers.map((t) => `<tr>
+    <td>${esc(t.display_name || "-")}</td><td>${esc(t.email)}</td>
+    <td>${t.role === "admin" ? '<span class="pill blue">관리자</span>' : "교사"}</td>
+    <td>${t.status === "approved" ? '<span class="pill reward">승인</span>'
+        : t.status === "pending" ? '<span class="pill warn">승인 대기</span>'
+        : '<span class="pill penalty">반려</span>'}</td>
+    <td>${t.role !== "admin" ? `
+      ${t.status !== "approved" ? `<button class="small" data-teacher-approve="${esc(t.id)}">승인</button>` : ""}
+      ${t.status !== "rejected" ? `<button class="small" data-teacher-reject="${esc(t.id)}">반려</button>` : ""}` : ""}</td></tr>`).join("");
+
+  const locked = state.students.filter((s) =>
+    (s.locked_until && new Date(s.locked_until) > new Date()) || s.failed_attempts > 0);
+  const lockedRows = locked.map((s) => `<tr><td>${esc(studentLabel(s))}</td>
+    <td>실패 ${s.failed_attempts}회${s.locked_until && new Date(s.locked_until) > new Date() ? " · 잠금 중" : ""}</td>
+    <td><button class="small" data-unlock="${esc(s.id)}">잠금 해제</button></td></tr>`).join("");
+
+  const issuedRows = state.issuedCodes.map((c) => `<tr>
+    <td>${c.school_year}</td><td>${c.grade}</td><td>${c.class_no}</td><td>${c.student_no}</td>
+    <td>${esc(c.name)}</td><td><strong>${esc(c.view_code)}</strong></td></tr>`).join("");
+
+  const previewRows = state.importRows.slice(0, 20).map((r) => `<tr>
+    <td>${r.school_year}</td><td>${r.grade}</td><td>${r.class_no}</td><td>${r.student_no}</td>
+    <td>${esc(r.name)}</td><td>${r.is_active ? "Y" : "N"}</td></tr>`).join("");
+
+  $("#tab-admin").innerHTML = `
+    <div class="card"><h2>교사 승인</h2>
+      <div class="table-wrap"><table>
+        <thead><tr><th>이름</th><th>이메일</th><th>역할</th><th>상태</th><th></th></tr></thead>
+        <tbody>${teacherRows || '<tr><td colspan="5" class="muted">가입한 교사가 없습니다.</td></tr>'}</tbody>
+      </table></div>
+      <p class="muted">승인 전 교사는 화면과 서버(RLS/RPC) 모두에서 학생·기록 데이터에 접근할 수 없습니다.</p>
+    </div>
+
+    <div class="card"><h2>학생 명단 CSV 가져오기</h2>
+      <p class="muted">형식: 학년도,학년,반,번호,이름,재학여부(Y/N) — 샘플 파일(학생명단_샘플.csv)을 참고하세요.
+      같은 학년도·학년·반·번호가 있으면 이름·재학여부가 갱신됩니다. 주민등록번호·전화번호 열은 넣지 마세요.</p>
+      <div class="row">
+        <input type="file" id="csvFile" accept=".csv,text/csv">
+        <button id="btnImport" class="primary" ${state.importRows.length ? "" : "disabled"}>
+          미리보기 ${state.importRows.length}명 등록</button>
+        <button id="btnExportTotals">학생 누계 CSV 내려받기</button>
+      </div>
+      ${state.importRows.length ? `<div class="table-wrap" style="margin-top:10px"><table>
+        <thead><tr><th>학년도</th><th>학년</th><th>반</th><th>번호</th><th>이름</th><th>재학</th></tr></thead>
+        <tbody>${previewRows}</tbody></table></div>
+        ${state.importRows.length > 20 ? `<p class="muted">앞 20명만 미리보기로 표시합니다. 전체 ${state.importRows.length}명</p>` : ""}` : ""}
+    </div>
+
+    <div class="card"><h2>학생·학부모 조회 코드</h2>
+      <p class="muted">코드는 10자 무작위이며 DB에는 해시만 저장됩니다. 발급 결과는 지금 한 번만 표시되니 CSV로 내려받아 안전하게 배부하세요.
+      재발급하면 기존 코드는 즉시 무효가 됩니다.</p>
+      <div class="row">
+        <button id="btnIssueSelected" class="teal">학생·부여 탭에서 선택한 ${state.selected.size}명 발급</button>
+        <button id="btnIssueAll">재학생 전체 발급/재발급</button>
+        ${state.issuedCodes.length ? '<button id="btnDownloadCodes" class="primary">발급 코드 CSV 내려받기</button>' : ""}
+      </div>
+      ${state.issuedCodes.length ? `<div class="table-wrap" style="margin-top:10px"><table>
+        <thead><tr><th>학년도</th><th>학년</th><th>반</th><th>번호</th><th>이름</th><th>조회 코드</th></tr></thead>
+        <tbody>${issuedRows}</tbody></table></div>` : ""}
+      <h3>조회 실패·잠금 학생</h3>
+      ${locked.length ? `<div class="table-wrap"><table><tbody>${lockedRows}</tbody></table></div>`
+        : '<p class="muted">실패 기록이 있는 학생이 없습니다. (10회 실패 시 10분 잠금)</p>'}
+    </div>
+
+    <div class="card"><h2>단계 기준 설정</h2>
+      <div class="row">
+        <div><label>주의 (벌점 누계 이상)</label><input id="setCaution" type="number" min="1" value="${st.caution_penalty}"></div>
+        <div><label>상담 필요 (벌점 누계 이상)</label><input id="setCounsel" type="number" min="1" value="${st.counsel_penalty}"></div>
+        <div><label>모범 (합계 이상)</label><input id="setExemplary" type="number" min="1" value="${st.exemplary_total}"></div>
+        <button id="btnSaveSettings" class="primary">저장</button>
+      </div>
+    </div>`;
+
+  document.querySelectorAll("[data-teacher-approve]").forEach((b) =>
+    b.addEventListener("click", () => setTeacherStatus(b.dataset.teacherApprove, "approved")));
+  document.querySelectorAll("[data-teacher-reject]").forEach((b) =>
+    b.addEventListener("click", () => setTeacherStatus(b.dataset.teacherReject, "rejected")));
+  document.querySelectorAll("[data-unlock]").forEach((b) =>
+    b.addEventListener("click", () => unlockStudent(b.dataset.unlock)));
+  $("#csvFile").addEventListener("change", onCsvFile);
+  $("#btnImport").addEventListener("click", doImport);
+  $("#btnExportTotals").addEventListener("click", exportTotalsCsv);
+  $("#btnIssueSelected").addEventListener("click", () => issueCodes([...state.selected]));
+  $("#btnIssueAll").addEventListener("click", () => {
+    const ids = state.students.filter((s) => s.is_active).map((s) => s.id);
+    if (confirm(`재학생 ${ids.length}명 전원의 조회 코드를 새로 발급할까요?\n기존 코드는 모두 무효가 됩니다.`)) issueCodes(ids);
+  });
+  const dl = $("#btnDownloadCodes");
+  if (dl) dl.addEventListener("click", () => downloadCsv("조회코드_발급.csv",
+    [["학년도","학년","반","번호","이름","조회코드"],
+     ...state.issuedCodes.map((c) => [c.school_year, c.grade, c.class_no, c.student_no, c.name, c.view_code])]));
+  $("#btnSaveSettings").addEventListener("click", saveSettings);
+}
+
+async function setTeacherStatus(id, status) {
+  try {
+    if (DEMO) {
+      const t = state.teachers.find((x) => x.id === id); if (t) t.status = status;
+    } else {
+      const { error } = await sb.rpc("admin_set_teacher_status", { p_teacher_id: id, p_status: status });
+      if (error) throw error;
+      await loadData();
+    }
+    renderAll(); toast(status === "approved" ? "승인했습니다." : "반려했습니다.");
+  } catch (e) { toast("처리 실패: " + (e.message || e)); }
+}
+async function unlockStudent(id) {
+  try {
+    if (DEMO) { const s = studentById(id); s.failed_attempts = 0; s.locked_until = null; }
+    else {
+      const { error } = await sb.rpc("admin_unlock_student_view", { p_student_id: id });
+      if (error) throw error;
+      await loadData();
+    }
+    renderAll(); toast("잠금을 해제했습니다.");
+  } catch (e) { toast("해제 실패: " + (e.message || e)); }
+}
+async function saveSettings() {
+  const caution = Number($("#setCaution").value), counsel = Number($("#setCounsel").value),
+        exemplary = Number($("#setExemplary").value);
+  if (!(caution > 0 && counsel >= caution && exemplary > 0))
+    return toast("기준값을 확인하세요. (상담 기준은 주의 기준 이상)");
+  try {
+    if (DEMO) state.settings = { caution_penalty: caution, counsel_penalty: counsel, exemplary_total: exemplary };
+    else {
+      const { error } = await sb.rpc("admin_update_settings",
+        { p_caution: caution, p_counsel: counsel, p_exemplary: exemplary });
+      if (error) throw error;
+      await loadData();
+    }
+    renderAll(); toast("단계 기준을 저장했습니다.");
+  } catch (e) { toast("저장 실패: " + (e.message || e)); }
+}
+async function issueCodes(ids) {
+  if (!ids.length) return toast("발급할 학생을 먼저 선택하세요. (학생·부여 탭에서 체크)");
+  try {
+    if (DEMO) {
+      const alphabet = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+      state.issuedCodes = ids.map((id) => {
+        const s = studentById(id);
+        let code = "";
+        const buf = new Uint8Array(10); crypto.getRandomValues(buf);
+        buf.forEach((b) => code += alphabet[b % alphabet.length]);
+        s.view_code_issued_at = new Date().toISOString();
+        return { school_year: s.school_year, grade: s.grade, class_no: s.class_no,
+                 student_no: s.student_no, name: s.name, view_code: code };
+      });
+      toast("데모 코드를 발급했습니다. (실제 조회에는 DEMO1234 사용)");
+    } else {
+      const { data, error } = await sb.rpc("admin_issue_view_codes", { p_student_ids: ids });
+      if (error) throw error;
+      state.issuedCodes = data || [];
+      await loadData();
+      toast(`${state.issuedCodes.length}명 코드를 발급했습니다. 지금 CSV로 내려받으세요.`);
+    }
+    renderAll();
+  } catch (e) { toast("발급 실패: " + (e.message || e)); }
+}
+function onCsvFile(e) {
+  const file = e.target.files[0]; if (!file) return;
+  file.text().then((text) => {
+    const rows = parseCsv(text);
+    if (rows.length < 2) return toast("CSV에 데이터 행이 없습니다.");
+    const head = rows[0].map((h) => h.trim());
+    const idx = (names) => head.findIndex((h) => names.includes(h));
+    const ci = { year: idx(["학년도","school_year"]), grade: idx(["학년","grade"]),
+      classNo: idx(["반","class_no"]), no: idx(["번호","student_no"]),
+      name: idx(["이름","name"]), active: idx(["재학여부","is_active"]) };
+    if (ci.year < 0 || ci.grade < 0 || ci.classNo < 0 || ci.no < 0 || ci.name < 0)
+      return toast("CSV 머리글(학년도,학년,반,번호,이름)을 확인하세요.");
+    const parsed = [], errors = [];
+    rows.slice(1).forEach((r, i) => {
+      const rec = { school_year: Number(r[ci.year]), grade: Number(r[ci.grade]),
+        class_no: Number(r[ci.classNo]), student_no: Number(r[ci.no]),
+        name: String(r[ci.name] || "").trim(),
+        is_active: ci.active < 0 ? true : !["N","n","0","false","비재학"].includes(String(r[ci.active]).trim()) };
+      if (!rec.school_year || !rec.grade || !rec.class_no || !rec.student_no || !rec.name)
+        errors.push(i + 2);
+      else parsed.push(rec);
+    });
+    state.importRows = parsed;
+    renderAdmin();
+    toast(errors.length ? `${parsed.length}명 읽음, 오류 행 제외: ${errors.join(", ")}행`
+                        : `${parsed.length}명을 읽었습니다. 미리보기 확인 후 등록하세요.`);
+  }).catch((err) => toast("파일 읽기 실패: " + err.message));
+}
+async function doImport() {
+  if (!state.importRows.length) return;
+  try {
+    if (DEMO) {
+      for (const r of state.importRows) {
+        const exist = state.students.find((s) => s.school_year === r.school_year &&
+          s.grade === r.grade && s.class_no === r.class_no && s.student_no === r.student_no);
+        if (exist) Object.assign(exist, r);
+        else state.students.push({ ...r, id: "demo-s" + Date.now() + Math.random(),
+          view_code_issued_at: null, failed_attempts: 0, locked_until: null });
+      }
+      toast(`${state.importRows.length}명을 등록했습니다. (데모)`);
+    } else {
+      const { data, error } = await sb.rpc("admin_import_students", { p_rows: state.importRows });
+      if (error) throw error;
+      await loadData();
+      toast(`${data}명을 등록/갱신했습니다.`);
+    }
+    state.importRows = []; renderAll();
+  } catch (e) { toast("등록 실패: " + (e.message || e)); }
+}
+
+/* ================= 학생·학부모 조회 ================= */
+$("#btnGoLookup").addEventListener("click", () => { showView("lookupView"); });
+$("#btnBackFromLookup").addEventListener("click", () => {
+  if (DEMO || (state.profile && state.profile.status === "approved")) showView("appView");
+  else if (state.profile) showView("pendingView");
+  else showView("authView");
+});
+$("#lkYear").value = new Date().getFullYear();
+$("#btnLookup").addEventListener("click", doLookup);
+$("#lkCode").addEventListener("keydown", (e) => { if (e.key === "Enter") doLookup(); });
+
+function renderLookupResult(data) {
+  const box = $("#lookupResult");
+  if (!data || !data.ok) {
+    box.innerHTML = `<div class="notice error" style="margin-top:14px">${esc((data && data.message) || "조회에 실패했습니다.")}</div>`;
+    return;
+  }
+  const s = data.student, reward = data.reward_total, penalty = data.penalty_total;
+  const rows = (data.records || []).map((r) => `<tr class="${r.cancelled ? "cancelled" : ""}">
+    <td>${esc(r.record_date)}</td>
+    <td><span class="pill ${r.kind}">${kindLabel(r.kind)} ${r.points}</span></td>
+    <td>${esc(r.category ? r.category + " · " : "")}${esc(r.rule_name)}${r.cancelled ? " (취소됨)" : ""}</td></tr>`).join("");
+  box.innerHTML = `
+    <h3 style="margin-top:18px">${s.school_year}학년도 ${s.grade}학년 ${s.class_no}반 ${s.student_no}번 ${esc(s.name)}</h3>
+    <div class="lookup-cards">
+      <div class="stat"><div class="num" style="color:var(--reward)">${reward}</div><div class="lbl">상점 누계</div></div>
+      <div class="stat"><div class="num" style="color:var(--penalty)">${penalty}</div><div class="lbl">벌점 누계</div></div>
+      <div class="stat"><div class="num">${reward - penalty}</div><div class="lbl">합계</div></div>
+    </div>
+    <div class="table-wrap"><table>
+      <thead><tr><th>날짜</th><th>구분</th><th>항목</th></tr></thead>
+      <tbody>${rows || '<tr><td colspan="3" class="muted">아직 상벌점 내역이 없습니다.</td></tr>'}</tbody>
+    </table></div>
+    <div class="card" style="margin-top:16px;background:var(--bg)">
+      <h3 style="margin-top:0">조회 코드 변경</h3>
+      <p class="muted">학교에서 받은 코드를 기억하기 쉬운 코드로 바꿀 수 있습니다. 영문과 숫자를 섞어 8~20자로 정하세요. 바꾸면 기존 코드는 바로 사용할 수 없습니다.</p>
+      <div class="row">
+        <div style="flex:1;min-width:150px"><label>현재 조회 코드</label><input id="chCurrent" type="password" style="width:100%" autocomplete="off"></div>
+        <div style="flex:1;min-width:150px"><label>새 조회 코드</label><input id="chNew" type="password" style="width:100%" autocomplete="new-password" placeholder="영문+숫자 8~20자"></div>
+        <div style="flex:1;min-width:150px"><label>새 코드 확인</label><input id="chConfirm" type="password" style="width:100%" autocomplete="new-password"></div>
+        <button id="btnChangeCode" class="primary">코드 변경</button>
+      </div>
+      <div id="changeCodeMsg"></div>
+    </div>`;
+  $("#chCurrent").value = $("#lkCode").value.trim();
+  $("#btnChangeCode").addEventListener("click", doChangeCode);
+}
+let demoViewCode = "DEMO1234";
+function validNewCode(code) {
+  return /^[A-Za-z0-9]{8,20}$/.test(code) && /[A-Za-z]/.test(code) && /[0-9]/.test(code);
+}
+async function doChangeCode() {
+  const year = Number($("#lkYear").value), grade = Number($("#lkGrade").value),
+        classNo = Number($("#lkClass").value), no = Number($("#lkNo").value);
+  const current = $("#chCurrent").value.trim(),
+        next = $("#chNew").value.trim(), confirmCode = $("#chConfirm").value.trim();
+  const msg = $("#changeCodeMsg");
+  const fail = (t) => { msg.innerHTML = `<div class="notice error" style="margin-top:12px">${esc(t)}</div>`; };
+  if (!current || !next || !confirmCode) return fail("현재 코드와 새 코드를 모두 입력하세요.");
+  if (!validNewCode(next)) return fail("새 코드는 영문과 숫자를 섞어 8~20자로 정하세요. 공백과 한글은 사용할 수 없습니다.");
+  if (next.toUpperCase() !== confirmCode.toUpperCase()) return fail("새 코드와 확인 입력이 서로 다릅니다.");
+  if (next.toUpperCase() === current.toUpperCase()) return fail("현재 코드와 다른 코드로 정하세요.");
+  try {
+    if (DEMO) {
+      if (current.toUpperCase() !== demoViewCode)
+        return fail("현재 조회 코드가 올바르지 않습니다.");
+      demoViewCode = next.toUpperCase();
+    } else {
+      const { data, error } = await sb.rpc("change_student_view_code", {
+        p_school_year: year, p_grade: grade, p_class_no: classNo,
+        p_student_no: no, p_current_code: current, p_new_code: next });
+      if (error) throw error;
+      if (!data || !data.ok) return fail((data && data.message) || "코드 변경에 실패했습니다.");
+    }
+    $("#lkCode").value = next;
+    $("#chCurrent").value = next; $("#chNew").value = ""; $("#chConfirm").value = "";
+    msg.innerHTML = `<div class="notice info" style="margin-top:12px">조회 코드가 변경됐습니다. 다음 조회부터 새 코드를 사용하세요. 기존 코드는 사용할 수 없습니다.</div>`;
+    toast("조회 코드가 변경됐습니다.");
+  } catch (e) {
+    fail("코드 변경 중 오류가 발생했습니다: " + (e.message || e));
+  }
+}
+async function doLookup() {
+  const year = Number($("#lkYear").value), grade = Number($("#lkGrade").value),
+        classNo = Number($("#lkClass").value), no = Number($("#lkNo").value),
+        code = $("#lkCode").value.trim();
+  if (!year || !grade || !classNo || !no || !code)
+    return toast("학년도·학년·반·번호와 조회 코드를 모두 입력하세요.");
+  try {
+    if (DEMO) {
+      const s = state.students.find((x) => x.school_year === year && x.grade === grade &&
+        x.class_no === classNo && x.student_no === no);
+      if (!s || code.toUpperCase() !== demoViewCode)
+        return renderLookupResult({ ok: false, message: "학생 정보 또는 조회 코드가 올바르지 않습니다. (데모 초기 코드는 DEMO1234)" });
+      const recs = state.records.filter((r) => r.student_id === s.id);
+      const sum = (k) => recs.filter((r) => r.kind === k && !r.cancelled_at)
+        .reduce((a, r) => a + r.points_snapshot, 0);
+      renderLookupResult({ ok: true, student: s, reward_total: sum("reward"),
+        penalty_total: sum("penalty"),
+        records: recs.map((r) => ({ record_date: r.record_date, kind: r.kind,
+          category: r.category_snapshot, rule_name: r.rule_name_snapshot,
+          points: r.points_snapshot, cancelled: !!r.cancelled_at })) });
+    } else {
+      const { data, error } = await sb.rpc("lookup_student_points", {
+        p_school_year: year, p_grade: grade, p_class_no: classNo,
+        p_student_no: no, p_code: code });
+      if (error) throw error;
+      renderLookupResult(data);
+    }
+  } catch (e) {
+    renderLookupResult({ ok: false, message: "조회 중 오류가 발생했습니다: " + (e.message || e) });
+  }
+}
+
+/* ================= 인증 / 데이터 로드 ================= */
+let authMode = "login";
+$("#btnAuthSwitch").addEventListener("click", () => {
+  authMode = authMode === "login" ? "signup" : "login";
+  $("#authTitle").textContent = authMode === "login" ? "교사 로그인" : "교사 가입 신청";
+  $("#btnAuthSubmit").textContent = authMode === "login" ? "로그인" : "가입 신청";
+  $("#signupNameWrap").classList.toggle("hidden", authMode === "login");
+  $("#authSwitchText").textContent = authMode === "login" ? "처음이신가요?" : "이미 가입하셨나요?";
+  $("#btnAuthSwitch").textContent = authMode === "login" ? "교사 가입 신청" : "로그인";
+});
+$("#btnAuthSubmit").addEventListener("click", async () => {
+  const email = $("#authEmail").value.trim(), password = $("#authPassword").value;
+  if (!email || !password) return toast("이메일과 비밀번호를 입력하세요.");
+  try {
+    if (authMode === "signup") {
+      const name = $("#authName").value.trim();
+      if (!name) return toast("이름을 입력하세요.");
+      const { data, error } = await sb.auth.signUp({
+        email, password, options: { data: { display_name: name } } });
+      if (error) throw error;
+      if (!data.session) { toast("가입 신청 완료. 로그인해 주세요."); $("#btnAuthSwitch").click(); return; }
+    } else {
+      const { error } = await sb.auth.signInWithPassword({ email, password });
+      if (error) throw error;
+    }
+    await afterLogin();
+  } catch (e) { toast((authMode === "signup" ? "가입" : "로그인") + " 실패: " + (e.message || e)); }
+});
+$("#btnLogout").addEventListener("click", async () => {
+  if (sb) await sb.auth.signOut();
+  state.profile = null; state.students = []; state.records = []; state.teachers = [];
+  state.selected.clear(); renderHeader(); showView("authView");
+});
+$("#btnRecheck").addEventListener("click", afterLogin);
+
+async function loadData() {
+  const [students, rules, records, settings] = await Promise.all([
+    sb.from("students").select("id,school_year,grade,class_no,student_no,name,is_active,view_code_issued_at,failed_attempts,locked_until")
+      .order("school_year", { ascending: false }).order("grade").order("class_no").order("student_no"),
+    sb.from("point_rules").select("*").order("kind").order("sort_order"),
+    sb.from("point_records").select("*").order("record_date", { ascending: false })
+      .order("created_at", { ascending: false }).limit(10000),
+    sb.from("app_settings").select("*").eq("id", 1).single()
+  ]);
+  for (const r of [students, rules, records, settings]) if (r.error) throw r.error;
+  state.students = students.data || [];
+  state.rules = rules.data || [];
+  state.records = records.data || [];
+  if (settings.data) state.settings = settings.data;
+  if (isAdmin()) {
+    const t = await sb.from("teachers").select("*").order("created_at");
+    if (t.error) throw t.error;
+    state.teachers = t.data || [];
+  } else state.teachers = [];
+}
+
+async function afterLogin() {
+  try {
+    const { data, error } = await sb.rpc("get_my_profile");
+    if (error) throw error;
+    state.profile = data;
+    renderHeader();
+    if (data.status !== "approved") {
+      $("#pendingTitle").textContent = data.status === "rejected" ? "가입이 반려되었습니다" : "승인 대기 중";
+      $("#pendingText").textContent = data.status === "rejected"
+        ? "관리자에게 문의하세요."
+        : "관리자 승인이 완료되면 시스템을 사용할 수 있습니다. 승인 후 아래 버튼을 눌러주세요.";
+      showView("pendingView");
+      return;
+    }
+    await loadData();
+    showView("appView"); renderAll();
+  } catch (e) {
+    showNotice("데이터를 불러오지 못했습니다: " + esc(e.message || e), "error");
+  }
+}
+
+async function init() {
+  if (DEMO) {
+    const d = demoData();
+    state.students = d.students; state.rules = d.rules;
+    state.records = d.records; state.teachers = d.teachers;
+    state.profile = { id: "demo-admin", email: "demo@school.kr",
+      display_name: "데모 관리자", role: "admin", status: "approved" };
+    showNotice("<strong>데모 모드</strong>입니다. 가짜 데이터로 화면 흐름만 확인할 수 있고, 입력 내용은 저장되지 않습니다. " +
+      "학생·학부모 조회 데모 코드는 <strong>DEMO1234</strong>입니다. " +
+      "운영하려면 config.js에 Supabase Project URL과 Publishable(anon) key를 입력하세요.", "demo");
+    showView("appView"); renderAll();
+    return;
+  }
+  if (!sb) {
+    showNotice("Supabase 라이브러리를 불러오지 못했습니다. 인터넷 연결을 확인하세요.", "error");
+    showView("authView"); renderHeader(); return;
+  }
+  renderHeader();
+  const { data } = await sb.auth.getSession();
+  if (data && data.session) await afterLogin();
+  else showView("authView");
+}
+init();
+</script>
+</body>
+</html>
