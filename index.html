@@ -177,6 +177,13 @@ const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) =>
 const todayStr = () => { const d = new Date(); return d.getFullYear() + "-" +
   String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); };
 let toastTimer = null;
+
+function fmtDateTime(iso) {
+  if (!iso) return "";
+  const d = new Date(iso);
+  const pad = (n) => String(n).padStart(2, "0");
+  return `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
 function toast(msg) {
   const t = $("#toast"); t.textContent = msg; t.style.display = "block";
   clearTimeout(toastTimer); toastTimer = setTimeout(() => t.style.display = "none", 3400);
@@ -585,8 +592,9 @@ function renderRecords() {
       <td>${esc(r.category_snapshot ? r.category_snapshot + " · " : "")}${esc(r.rule_name_snapshot)}
         ${r.memo ? `<div class="muted">${esc(r.memo)}</div>` : ""}
         ${r.cancelled_at ? `<div class="muted">취소: ${esc(r.cancel_reason || "")}</div>` : ""}</td>
-      <td>${esc(r.teacher_name_snapshot || r.teacher_email_snapshot)}</td>
-      <td>${canCancel ? `<button class="small" data-cancel="${esc(r.id)}">취소</button>` : ""}</td></tr>`;
+      <td>${esc(r.teacher_name_snapshot || r.teacher_email_snapshot)}
+        <div class="muted">${fmtDateTime(r.created_at)} 부여${r.edited_at ? ` · ${fmtDateTime(r.edited_at)} 수정` : ""}</div></td>
+      <td>${canCancel ? `<button class="small" data-edit-record="${esc(r.id)}">수정</button> <button class="small" data-cancel="${esc(r.id)}">취소</button>` : ""}</td></tr>`;
   }).join("");
   $("#tab-records").innerHTML = `
     <div class="card"><h2>부여 내역</h2>
@@ -602,7 +610,7 @@ function renderRecords() {
       </div>
       <p class="muted">총 ${list.length}건${list.length > 300 ? " (화면에는 최근 300건만 표시, CSV에는 전체 포함)" : ""} · 기록은 삭제되지 않고 취소 사유와 함께 남습니다.</p>
       <div class="table-wrap"><table>
-        <thead><tr><th>날짜</th><th>학생</th><th>구분</th><th>항목</th><th>부여 교사</th><th></th></tr></thead>
+        <thead><tr><th>날짜</th><th>학생</th><th>구분</th><th>항목</th><th>부여 교사 · 일시</th><th></th></tr></thead>
         <tbody>${rows || '<tr><td colspan="6" class="muted">내역이 없습니다.</td></tr>'}</tbody>
       </table></div>
     </div>`;
@@ -614,6 +622,51 @@ function renderRecords() {
   $("#btnExportRecords").addEventListener("click", exportRecordsCsv);
   document.querySelectorAll("[data-cancel]").forEach((b) =>
     b.addEventListener("click", () => cancelModal(b.dataset.cancel)));
+  document.querySelectorAll("[data-edit-record]").forEach((b) =>
+    b.addEventListener("click", () => editRecordModal(b.dataset.editRecord)));
+}
+function editRecordModal(recordId) {
+  const r = state.records.find((x) => x.id === recordId);
+  if (!r) return;
+  const s = studentById(r.student_id);
+  const activeRules = state.rules.filter((x) => x.is_active)
+    .sort((a, b) => a.sort_order - b.sort_order);
+  const curInList = activeRules.some((x) => x.id === r.rule_id);
+  const opts = (curInList ? "" :
+      `<option value="" selected>${esc(r.category_snapshot ? r.category_snapshot + " · " : "")}${esc(r.rule_name_snapshot)} (${r.points_snapshot}점) - 현재 항목 유지</option>`) +
+    ["reward", "penalty"].map((k) =>
+      `<optgroup label="${kindLabel(k)}">` + activeRules.filter((x) => x.kind === k)
+        .map((x) => `<option value="${esc(x.id)}" ${x.id === r.rule_id ? "selected" : ""}>${esc(x.category ? x.category + " · " : "")}${esc(x.name)} (${x.points}점)</option>`).join("") +
+      "</optgroup>").join("");
+  openModal(`<h3>부여 내역 수정</h3>
+    <p class="muted">${s ? esc(studentLabel(s)) : ""} · ${fmtDateTime(r.created_at)} 부여</p>
+    <label>기준 항목</label><select id="eRule" style="width:100%">${opts}</select>
+    <label>날짜</label><input id="eDate" type="date" value="${esc(r.record_date)}">
+    <label>사유 메모 (선택)</label><input id="eMemo" type="text" value="${esc(r.memo || "")}" placeholder="교사만 보는 메모">
+    <div class="row" style="justify-content:flex-end;margin-top:10px">
+      <button onclick="closeModal()">닫기</button><button class="primary" id="btnDoEdit">수정 저장</button>
+    </div>`);
+  $("#btnDoEdit").addEventListener("click", async () => {
+    const ruleId = $("#eRule").value || null;
+    const date = $("#eDate").value || r.record_date;
+    const memo = $("#eMemo").value.trim();
+    try {
+      if (DEMO) {
+        const rule = ruleId ? state.rules.find((x) => x.id === ruleId) : null;
+        if (rule) Object.assign(r, { rule_id: rule.id, kind: rule.kind,
+          category_snapshot: rule.category, rule_name_snapshot: rule.name,
+          points_snapshot: rule.points });
+        r.record_date = date; r.memo = memo; r.edited_at = new Date().toISOString();
+      } else {
+        const { error } = await sb.rpc("update_record", {
+          p_record_id: recordId, p_rule_id: ruleId,
+          p_record_date: date, p_memo: memo });
+        if (error) throw error;
+        await loadData();
+      }
+      closeModal(); renderAll(); toast("수정했습니다.");
+    } catch (e) { toast("수정 실패: " + (e.message || e)); }
+  });
 }
 function cancelModal(recordId) {
   openModal(`<h3>기록 취소</h3>
