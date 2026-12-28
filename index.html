@@ -3,6 +3,9 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="robots" content="noindex,nofollow">
+<meta name="referrer" content="same-origin">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https://*.supabase.co wss://*.supabase.co; font-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self'">
 <title>교내 상벌점제 시스템</title>
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#1e3a8a">
@@ -111,13 +114,13 @@
       <label for="authEmail">이메일</label>
       <input id="authEmail" type="email" placeholder="teacher@school.kr" autocomplete="email">
       <label for="authPassword">비밀번호</label>
-      <input id="authPassword" type="password" placeholder="6자 이상" autocomplete="current-password">
+      <input id="authPassword" type="password" placeholder="가입 시 10자 이상, 영문+숫자" autocomplete="current-password">
       <button id="btnAuthSubmit" class="primary">로그인</button>
       <p class="muted" style="text-align:center;margin:12px 0 0">
         <span id="authSwitchText">처음이신가요?</span>
         <button id="btnAuthSwitch" class="link-btn">교사 가입 신청</button>
       </p>
-      <p class="muted">가입 후 관리자 승인이 완료되어야 학생·기록 데이터에 접근할 수 있습니다.</p>
+      <p class="muted">가입 후 이메일 확인과 관리자 승인이 완료되어야 학생·기록 데이터에 접근할 수 있습니다. 다른 사이트와 같은 비밀번호는 사용하지 마세요. 공용 컴퓨터에서는 사용 후 반드시 로그아웃하세요.</p>
     </div>
   </section>
 
@@ -140,7 +143,7 @@
         <div><label>학년</label><input id="lkGrade" type="number" min="1" max="6" style="width:76px"></div>
         <div><label>반</label><input id="lkClass" type="number" min="1" style="width:76px"></div>
         <div><label>번호</label><input id="lkNo" type="number" min="1" style="width:76px"></div>
-        <div style="flex:1;min-width:160px"><label>조회 코드</label><input id="lkCode" type="text" placeholder="발급받은 코드" style="width:100%" autocomplete="off"></div>
+        <div style="flex:1;min-width:160px"><label>조회 코드</label><input id="lkCode" type="password" placeholder="발급받은 코드" style="width:100%" autocomplete="off"></div>
         <button id="btnLookup" class="primary">조회</button>
       </div>
       <div id="lookupResult"></div>
@@ -168,7 +171,7 @@
 <div id="toast"></div>
 
 <script src="config.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.116.0/dist/umd/supabase.min.js" crossorigin="anonymous"></script>
 <script>
 "use strict";
 const $ = (s) => document.querySelector(s);
@@ -318,6 +321,24 @@ function switchTab(tab) {
 document.querySelectorAll("#mainTabs .tab").forEach((b) =>
   b.addEventListener("click", () => switchTab(b.dataset.tab)));
 
+// 한글 입력 조합 중 화면을 다시 그리면 글자가 깨지므로, 조합이 끝난 뒤에만 검색한다.
+function bindSearchInput(selector, apply, render) {
+  const el = $(selector); if (!el) return;
+  let composing = false, timer = null;
+  const run = () => {
+    apply(el.value.trim());
+    const pos = el.selectionStart;
+    render();
+    const next = $(selector);
+    if (next) { next.focus(); try { next.setSelectionRange(pos, pos); } catch (_) {} }
+  };
+  el.addEventListener("compositionstart", () => { composing = true; });
+  el.addEventListener("compositionend", () => { composing = false; run(); });
+  el.addEventListener("input", (e) => {
+    if (composing || e.isComposing) return;
+    clearTimeout(timer); timer = setTimeout(run, 250);
+  });
+}
 function renderAll() {
   renderHeader(); renderDashboard(); renderGrant(); renderRecords(); renderRules(); renderAdmin();
 }
@@ -456,7 +477,7 @@ function renderGrant() {
           <select id="grantRule" style="width:100%">${ruleOpts || '<option value="">사용 중인 기준 항목이 없습니다</option>'}</select></div>
         <div><label>날짜</label><input id="grantDate" type="date" value="${todayStr()}"></div>
         <div style="flex:1;min-width:180px"><label>사유 메모 (선택)</label>
-          <input id="grantMemo" type="text" style="width:100%" placeholder="교사만 보는 메모"></div>
+          <input id="grantMemo" type="text" style="width:100%" placeholder="교사만 보는 메모 · 민감한 상담 내용은 적지 마세요"></div>
         <button id="btnGrant" class="primary">선택 학생에게 부여 (<span id="selCount">${state.selected.size}</span>명)</button>
       </div>
       <div class="table-wrap" style="margin-top:12px"><table>
@@ -471,9 +492,7 @@ function renderGrant() {
     el.addEventListener("change", () => { state.filter[key] = isCheck ? el.checked : el.value; renderGrant(); });
   };
   bind("#fGrade", "grade"); bind("#fClass", "classNo");
-  $("#fQ").addEventListener("input", (e) => { state.filter.q = e.target.value.trim();
-    const pos = e.target.selectionStart; renderGrant();
-    const el = $("#fQ"); el.focus(); el.setSelectionRange(pos, pos); });
+  bindSearchInput("#fQ", (v) => { state.filter.q = v; }, renderGrant);
   document.querySelectorAll(".stu-check").forEach((c) => c.addEventListener("change", () => {
     c.checked ? state.selected.add(c.dataset.id) : state.selected.delete(c.dataset.id);
     $("#selCount").textContent = state.selected.size;
@@ -606,7 +625,7 @@ function renderRecords() {
         <div><label>시작일</label><input id="rFrom" type="date" value="${esc(f.from)}"></div>
         <div><label>종료일</label><input id="rTo" type="date" value="${esc(f.to)}"></div>
         <div><label>학생·항목 검색</label><input id="rQ" type="text" value="${esc(f.q)}"></div>
-        <button id="btnExportRecords">기간 내역 CSV 내려받기</button>
+        ${isAdmin() ? '<button id="btnExportRecords">기간 내역 CSV 내려받기 (관리자)</button>' : ""}
       </div>
       <p class="muted">총 ${list.length}건${list.length > 300 ? " (화면에는 최근 300건만 표시, CSV에는 전체 포함)" : ""} · 기록은 삭제되지 않고 취소 사유와 함께 남습니다.</p>
       <div class="table-wrap"><table>
@@ -616,10 +635,9 @@ function renderRecords() {
     </div>`;
   const bind = (id, key) => $(id).addEventListener("change", (e) => { state.recFilter[key] = e.target.value; renderRecords(); });
   bind("#rKind", "kind"); bind("#rFrom", "from"); bind("#rTo", "to");
-  $("#rQ").addEventListener("input", (e) => { state.recFilter.q = e.target.value.trim();
-    const pos = e.target.selectionStart; renderRecords();
-    const el = $("#rQ"); el.focus(); el.setSelectionRange(pos, pos); });
-  $("#btnExportRecords").addEventListener("click", exportRecordsCsv);
+  bindSearchInput("#rQ", (v) => { state.recFilter.q = v; }, renderRecords);
+  const exportBtn = $("#btnExportRecords");
+  if (exportBtn) exportBtn.addEventListener("click", exportRecordsCsv);
   document.querySelectorAll("[data-cancel]").forEach((b) =>
     b.addEventListener("click", () => cancelModal(b.dataset.cancel)));
   document.querySelectorAll("[data-edit-record]").forEach((b) =>
@@ -642,7 +660,7 @@ function editRecordModal(recordId) {
     <p class="muted">${s ? esc(studentLabel(s)) : ""} · ${fmtDateTime(r.created_at)} 부여</p>
     <label>기준 항목</label><select id="eRule" style="width:100%">${opts}</select>
     <label>날짜</label><input id="eDate" type="date" value="${esc(r.record_date)}">
-    <label>사유 메모 (선택)</label><input id="eMemo" type="text" value="${esc(r.memo || "")}" placeholder="교사만 보는 메모">
+    <label>사유 메모 (선택)</label><input id="eMemo" type="text" value="${esc(r.memo || "")}" placeholder="교사만 보는 메모 · 민감한 상담 내용은 적지 마세요">
     <div class="row" style="justify-content:flex-end;margin-top:10px">
       <button onclick="closeModal()">닫기</button><button class="primary" id="btnDoEdit">수정 저장</button>
     </div>`);
@@ -817,6 +835,7 @@ function exportTotalsCsv() {
   downloadCsv("학생_상벌점_누계.csv", rows);
 }
 function exportRecordsCsv() {
+  if (!isAdmin()) return toast("내역 CSV 내려받기는 관리자만 사용할 수 있습니다.");
   const rows = [["날짜","학년도","학년","반","번호","이름","구분","분류","항목","점수","사유메모","부여교사","취소여부","취소사유"]];
   for (const r of filteredRecords()) {
     const s = studentById(r.student_id) || {};
@@ -882,7 +901,7 @@ function renderAdmin() {
     </div>
 
     <div class="card"><h2>학생·학부모 조회 코드</h2>
-      <p class="muted">코드는 10자 무작위이며 DB에는 해시만 저장됩니다. 발급 결과는 지금 한 번만 표시되니 CSV로 내려받아 안전하게 배부하세요.
+      <p class="muted">코드는 10자 무작위이며 DB에는 해시만 저장됩니다. 발급 결과는 지금 한 번만 표시됩니다. CSV를 내려받으면 화면의 코드는 자동으로 지워집니다. 배부가 끝나면 CSV 파일도 삭제하세요.
       재발급하면 기존 코드는 즉시 무효가 됩니다.</p>
       <div class="row">
         <button id="btnIssueSelected" class="teal">학생·부여 탭에서 선택한 ${state.selected.size}명 발급</button>
@@ -921,9 +940,13 @@ function renderAdmin() {
     if (confirm(`재학생 ${ids.length}명 전원의 조회 코드를 새로 발급할까요?\n기존 코드는 모두 무효가 됩니다.`)) issueCodes(ids);
   });
   const dl = $("#btnDownloadCodes");
-  if (dl) dl.addEventListener("click", () => downloadCsv("조회코드_발급.csv",
-    [["학년도","학년","반","번호","이름","조회코드"],
-     ...state.issuedCodes.map((c) => [c.school_year, c.grade, c.class_no, c.student_no, c.name, c.view_code])]));
+  if (dl) dl.addEventListener("click", () => {
+    downloadCsv("조회코드_발급.csv",
+      [["학년도","학년","반","번호","이름","조회코드"],
+       ...state.issuedCodes.map((c) => [c.school_year, c.grade, c.class_no, c.student_no, c.name, c.view_code])]);
+    state.issuedCodes = [];
+    setTimeout(() => { renderAdmin(); toast("발급 코드를 화면에서 지웠습니다. 배부 후 CSV 파일도 삭제하세요."); }, 300);
+  });
   $("#btnSaveSettings").addEventListener("click", saveSettings);
 }
 
@@ -1091,10 +1114,10 @@ function renderLookupResult(data) {
     </table></div>
     <div class="card" style="margin-top:16px;background:var(--bg)">
       <h3 style="margin-top:0">조회 코드 변경</h3>
-      <p class="muted">학교에서 받은 코드를 기억하기 쉬운 코드로 바꿀 수 있습니다. 영문과 숫자를 섞어 8~20자로 정하세요. 바꾸면 기존 코드는 바로 사용할 수 없습니다.</p>
+      <p class="muted">학교에서 받은 코드를 기억하기 쉬운 코드로 바꿀 수 있습니다. 영문과 숫자를 섞어 10~20자로 정하세요. 학년도·학년·반·번호, 연속 숫자, 같은 문자 반복은 사용할 수 없습니다. 바꾸면 기존 코드는 바로 사용할 수 없습니다.</p>
       <div class="row">
         <div style="flex:1;min-width:150px"><label>현재 조회 코드</label><input id="chCurrent" type="password" style="width:100%" autocomplete="off"></div>
-        <div style="flex:1;min-width:150px"><label>새 조회 코드</label><input id="chNew" type="password" style="width:100%" autocomplete="new-password" placeholder="영문+숫자 8~20자"></div>
+        <div style="flex:1;min-width:150px"><label>새 조회 코드</label><input id="chNew" type="password" style="width:100%" autocomplete="new-password" placeholder="영문+숫자 10~20자"></div>
         <div style="flex:1;min-width:150px"><label>새 코드 확인</label><input id="chConfirm" type="password" style="width:100%" autocomplete="new-password"></div>
         <button id="btnChangeCode" class="primary">코드 변경</button>
       </div>
@@ -1105,7 +1128,14 @@ function renderLookupResult(data) {
 }
 let demoViewCode = "DEMO1234";
 function validNewCode(code) {
-  return /^[A-Za-z0-9]{8,20}$/.test(code) && /[A-Za-z]/.test(code) && /[0-9]/.test(code);
+  const c = String(code || "").toUpperCase();
+  if (!/^[A-Z0-9]{10,20}$/.test(c)) return false;
+  if ((c.match(/[A-Z]/g) || []).length < 2 || (c.match(/[0-9]/g) || []).length < 2) return false;
+  if (/(.)\1\1/.test(c)) return false;
+  if (/(0123|1234|2345|3456|4567|5678|6789|7890|9876|8765|7654|6543|5432|4321|3210|ABCD|BCDE|CDEF|DEFG|EFGH|FGHJ|GHJK|HJKM|JKMN|KMNP|MNPQ|NPQR|PQRS|QRST|RSTU|STUV|TUVW|UVWX|VWXY|WXYZ)/.test(c)) return false;
+  const year = String($("#lkYear").value || "");
+  if (year && c.includes(year)) return false;
+  return true;
 }
 async function doChangeCode() {
   const year = Number($("#lkYear").value), grade = Number($("#lkGrade").value),
@@ -1115,7 +1145,7 @@ async function doChangeCode() {
   const msg = $("#changeCodeMsg");
   const fail = (t) => { msg.innerHTML = `<div class="notice error" style="margin-top:12px">${esc(t)}</div>`; };
   if (!current || !next || !confirmCode) return fail("현재 코드와 새 코드를 모두 입력하세요.");
-  if (!validNewCode(next)) return fail("새 코드는 영문과 숫자를 섞어 8~20자로 정하세요. 공백과 한글은 사용할 수 없습니다.");
+  if (!validNewCode(next)) return fail("새 코드는 영문과 숫자를 섞어 10~20자로 정하세요. 학년도·연속 숫자·같은 문자 반복은 사용할 수 없습니다.");
   if (next.toUpperCase() !== confirmCode.toUpperCase()) return fail("새 코드와 확인 입력이 서로 다릅니다.");
   if (next.toUpperCase() === current.toUpperCase()) return fail("현재 코드와 다른 코드로 정하세요.");
   try {
@@ -1179,6 +1209,7 @@ $("#btnAuthSwitch").addEventListener("click", () => {
   $("#signupNameWrap").classList.toggle("hidden", authMode === "login");
   $("#authSwitchText").textContent = authMode === "login" ? "처음이신가요?" : "이미 가입하셨나요?";
   $("#btnAuthSwitch").textContent = authMode === "login" ? "교사 가입 신청" : "로그인";
+  $("#authPassword").autocomplete = authMode === "login" ? "current-password" : "new-password";
 });
 $("#btnAuthSubmit").addEventListener("click", async () => {
   const email = $("#authEmail").value.trim(), password = $("#authPassword").value;
@@ -1187,10 +1218,17 @@ $("#btnAuthSubmit").addEventListener("click", async () => {
     if (authMode === "signup") {
       const name = $("#authName").value.trim();
       if (!name) return toast("이름을 입력하세요.");
+      if (password.length < 10 || !/[A-Za-z]/.test(password) || !/[0-9]/.test(password))
+        return toast("비밀번호는 영문과 숫자를 섞어 10자 이상으로 정하세요.");
       const { data, error } = await sb.auth.signUp({
-        email, password, options: { data: { display_name: name } } });
+        email, password,
+        options: { data: { display_name: name },
+                   emailRedirectTo: location.origin + location.pathname } });
       if (error) throw error;
-      if (!data.session) { toast("가입 신청 완료. 로그인해 주세요."); $("#btnAuthSwitch").click(); return; }
+      if (!data.session) {
+        toast("가입 신청 완료. 이메일 확인 메일을 먼저 확인한 뒤 로그인하세요. 관리자 승인도 필요합니다.");
+        $("#btnAuthSwitch").click(); return;
+      }
     } else {
       const { error } = await sb.auth.signInWithPassword({ email, password });
       if (error) throw error;
@@ -1198,11 +1236,23 @@ $("#btnAuthSubmit").addEventListener("click", async () => {
     await afterLogin();
   } catch (e) { toast((authMode === "signup" ? "가입" : "로그인") + " 실패: " + (e.message || e)); }
 });
-$("#btnLogout").addEventListener("click", async () => {
+async function doLogout(message) {
   if (sb) await sb.auth.signOut();
   state.profile = null; state.students = []; state.records = []; state.teachers = [];
-  state.selected.clear(); renderHeader(); showView("authView");
-});
+  state.selected.clear(); state.issuedCodes = []; state.importRows = [];
+  $("#lookupResult").innerHTML = ""; $("#lkCode").value = "";
+  renderHeader(); showView("authView");
+  if (message) toast(message);
+}
+$("#btnLogout").addEventListener("click", () => doLogout());
+let idleTimer = null;
+function resetIdleTimer() {
+  clearTimeout(idleTimer);
+  if (DEMO || !state.profile || state.profile.status !== "approved") return;
+  idleTimer = setTimeout(() => doLogout("60분 동안 사용하지 않아 자동 로그아웃했습니다."), 60 * 60 * 1000);
+}
+["pointerdown", "keydown", "touchstart"].forEach((ev) =>
+  window.addEventListener(ev, resetIdleTimer, { passive: true }));
 $("#btnRecheck").addEventListener("click", afterLogin);
 
 async function loadData() {
@@ -1241,7 +1291,7 @@ async function afterLogin() {
       return;
     }
     await loadData();
-    showView("appView"); switchTab("grant");
+    showView("appView"); switchTab("grant"); resetIdleTimer();
   } catch (e) {
     showNotice("데이터를 불러오지 못했습니다: " + esc(e.message || e), "error");
   }
