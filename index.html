@@ -199,7 +199,7 @@ if (!DEMO && window.supabase) sb = window.supabase.createClient(SUPABASE_URL, SU
 const state = {
   profile: null, students: [], rules: [], records: [], teachers: [],
   settings: { caution_penalty: 10, counsel_penalty: 20, exemplary_total: 20 },
-  selected: new Set(),
+  selected: new Set(), grantKind: "reward",
   filter: { year: "", grade: "", classNo: "", q: "", activeOnly: true },
   recFilter: { kind: "", from: "", to: "", q: "" },
   importRows: [], issuedCodes: []
@@ -406,16 +406,16 @@ function filteredStudents() {
 }
 function renderGrant() {
   const f = state.filter, totals = totalsMap();
-  const years = [...new Set(state.students.map((s) => s.school_year))].sort((a, b) => b - a);
   const grades = [...new Set(state.students.map((s) => s.grade))].sort();
   const classes = [...new Set(state.students.map((s) => s.class_no))].sort((a, b) => a - b);
   const list = filteredStudents();
   const opt = (v, cur, label) => `<option value="${v}" ${String(cur) === String(v) ? "selected" : ""}>${label}</option>`;
-  const activeRules = state.rules.filter((r) => r.is_active)
-    .sort((a, b) => a.kind.localeCompare(b.kind) || a.sort_order - b.sort_order);
-  const ruleOpts = ["reward", "penalty"].map((k) =>
-    `<optgroup label="${kindLabel(k)}">` + activeRules.filter((r) => r.kind === k)
-      .map((r) => `<option value="${esc(r.id)}">${esc(r.category ? r.category + " · " : "")}${esc(r.name)} (${r.points}점)</option>`).join("") +
+  const activeRules = state.rules.filter((r) => r.is_active && r.kind === state.grantKind)
+    .sort((a, b) => a.sort_order - b.sort_order);
+  const ruleCats = [...new Set(activeRules.map((r) => r.category || "기타"))];
+  const ruleOpts = ruleCats.map((c) =>
+    `<optgroup label="${esc(c)}">` + activeRules.filter((r) => (r.category || "기타") === c)
+      .map((r) => `<option value="${esc(r.id)}">${esc(r.name)} (${r.points}점)</option>`).join("") +
     "</optgroup>").join("");
 
   const rows = list.map((s) => {
@@ -435,7 +435,6 @@ function renderGrant() {
   $("#tab-grant").innerHTML = `
     <div class="card"><h2>학생 선택 후 상벌점 부여</h2>
       <div class="row">
-        <div><label>학년도</label><select id="fYear">${opt("", f.year, "전체")}${years.map((y) => opt(y, f.year, y)).join("")}</select></div>
         <div><label>학년</label><select id="fGrade">${opt("", f.grade, "전체")}${grades.map((g) => opt(g, f.grade, g + "학년")).join("")}</select></div>
         <div><label>반</label><select id="fClass">${opt("", f.classNo, "전체")}${classes.map((c) => opt(c, f.classNo, c + "반")).join("")}</select></div>
         <div><label>이름·번호 검색</label><input id="fQ" type="text" value="${esc(f.q)}" placeholder="이름 또는 번호"></div>
@@ -443,7 +442,11 @@ function renderGrant() {
         ${isAdmin() ? '<div><label>&nbsp;</label><button id="btnAddStudent">+ 학생 추가</button></div>' : ""}
       </div>
       <div class="row" style="margin-top:14px;background:#f8fafc;border:1px solid var(--line);border-radius:10px;padding:12px">
-        <div style="flex:1;min-width:220px"><label>기준 항목</label>
+        <div><label>구분</label><div class="row" style="gap:6px">
+          <button id="kindReward" class="${state.grantKind === "reward" ? "primary" : ""}">상점</button>
+          <button id="kindPenalty" class="${state.grantKind === "penalty" ? "primary" : ""}">벌점</button>
+        </div></div>
+        <div style="flex:1;min-width:220px"><label>${kindLabel(state.grantKind)} 기준 항목</label>
           <select id="grantRule" style="width:100%">${ruleOpts || '<option value="">사용 중인 기준 항목이 없습니다</option>'}</select></div>
         <div><label>날짜</label><input id="grantDate" type="date" value="${todayStr()}"></div>
         <div style="flex:1;min-width:180px"><label>사유 메모 (선택)</label>
@@ -461,7 +464,7 @@ function renderGrant() {
     const el = $(id); if (!el) return;
     el.addEventListener("change", () => { state.filter[key] = isCheck ? el.checked : el.value; renderGrant(); });
   };
-  bind("#fYear", "year"); bind("#fGrade", "grade"); bind("#fClass", "classNo"); bind("#fActive", "activeOnly", true);
+  bind("#fGrade", "grade"); bind("#fClass", "classNo"); bind("#fActive", "activeOnly", true);
   $("#fQ").addEventListener("input", (e) => { state.filter.q = e.target.value.trim();
     const pos = e.target.selectionStart; renderGrant();
     const el = $("#fQ"); el.focus(); el.setSelectionRange(pos, pos); });
@@ -474,6 +477,15 @@ function renderGrant() {
       e.target.checked ? state.selected.add(s.id) : state.selected.delete(s.id));
     renderGrant();
   });
+  const setKind = (k) => {
+    if (state.grantKind === k) return;
+    state.grantKind = k;
+    const d = $("#grantDate").value, memo = $("#grantMemo").value;
+    renderGrant();
+    $("#grantDate").value = d; $("#grantMemo").value = memo;
+  };
+  $("#kindReward").addEventListener("click", () => setKind("reward"));
+  $("#kindPenalty").addEventListener("click", () => setKind("penalty"));
   $("#btnGrant").addEventListener("click", doGrant);
   const addBtn = $("#btnAddStudent");
   if (addBtn) addBtn.addEventListener("click", () => studentModal(null));
@@ -638,10 +650,10 @@ function renderRules() {
     <td>${esc(r.category)}</td><td><strong>${esc(r.name)}</strong></td>
     <td>${r.points}점</td><td>${r.sort_order}</td>
     <td>${r.is_active ? '<span class="pill blue">사용</span>' : '<span class="pill gray">미사용</span>'}</td>
-    <td>${isAdmin() ? `<button class="small" data-edit-rule="${esc(r.id)}">수정</button>` : ""}</td></tr>`).join("");
+    <td>${isAdmin() ? `<button class="small" data-edit-rule="${esc(r.id)}">수정</button>` + (r.is_active ? "" : ` <button class="small" data-delete-rule="${esc(r.id)}">삭제</button>`) : ""}</td></tr>`).join("");
   $("#tab-rules").innerHTML = `
     <div class="card"><h2>상벌점 기준표</h2>
-      <p class="muted">기본 항목은 예시입니다. 학교 생활규정 기준표에 맞게 수정해 사용하세요.
+      <p class="muted">학교 규정 제115조 상·벌점 기준표입니다. 미사용 항목은 삭제할 수 있습니다.
       ${isAdmin() ? "" : "기준표 수정은 관리자만 할 수 있습니다."}</p>
       ${isAdmin() ? '<button id="btnAddRule" class="primary">+ 항목 추가</button>' : ""}
       <div class="table-wrap" style="margin-top:12px"><table>
@@ -653,6 +665,22 @@ function renderRules() {
   if (add) add.addEventListener("click", () => ruleModal(null));
   document.querySelectorAll("[data-edit-rule]").forEach((b) =>
     b.addEventListener("click", () => ruleModal(state.rules.find((r) => r.id === b.dataset.editRule))));
+  document.querySelectorAll("[data-delete-rule]").forEach((b) =>
+    b.addEventListener("click", () => deleteRule(b.dataset.deleteRule)));
+}
+async function deleteRule(id) {
+  const r = state.rules.find((x) => x.id === id);
+  if (!r || r.is_active) return;
+  if (!confirm(`미사용 항목 '${r.name}'을(를) 삭제할까요?\n과거 부여 기록은 그대로 남습니다.`)) return;
+  try {
+    if (DEMO) state.rules = state.rules.filter((x) => x.id !== id);
+    else {
+      const { error } = await sb.rpc("admin_delete_rule", { p_id: id });
+      if (error) throw error;
+      await loadData();
+    }
+    renderAll(); toast("삭제했습니다.");
+  } catch (e) { toast("삭제 실패: " + (e.message || e)); }
 }
 function ruleModal(r) {
   openModal(`<h3>${r ? "기준 항목 수정" : "기준 항목 추가"}</h3>
