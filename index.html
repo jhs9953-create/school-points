@@ -136,6 +136,7 @@
 
   <section id="lookupView" class="hidden">
     <div class="card" style="max-width:680px;margin:0 auto">
+      <button class="primary btn-back-lookup" style="width:100%;margin-bottom:14px">← 교사 화면으로 돌아가기</button>
       <h2>학생·학부모 상벌점 조회</h2>
       <p class="muted">학년도·학년·반·번호와 개인 조회 코드를 입력하세요. 본인 내역만 표시됩니다. 조회 후 아래에서 기억하기 쉬운 코드로 직접 바꿀 수 있습니다. 코드를 잊어버렸다면 담임 선생님께 재발급을 요청하세요.</p>
       <div class="row">
@@ -147,7 +148,7 @@
         <button id="btnLookup" class="primary">조회</button>
       </div>
       <div id="lookupResult"></div>
-      <p style="margin-top:16px"><button id="btnBackFromLookup" class="link-btn">← 교사 화면으로 돌아가기</button></p>
+      <p style="margin-top:16px"><button class="primary btn-back-lookup" style="width:100%">← 교사 화면으로 돌아가기</button></p>
     </div>
   </section>
 
@@ -421,6 +422,17 @@ function renderDashboard() {
 }
 
 /* ================= 학생·부여 ================= */
+// 학년·반·번호를 붙여 쓴 숫자로도 찾는다. 예: 1학년 5반 7번 = 1507 (10507, 157도 가능)
+function studentCodeMatch(s, q) {
+  if (!/^\d+$/.test(q)) return false;
+  const pad = (n) => String(n).padStart(2, "0");
+  const codes = [
+    `${s.grade}${s.class_no}${pad(s.student_no)}`,
+    `${s.grade}${pad(s.class_no)}${pad(s.student_no)}`,
+    `${s.grade}${s.class_no}${s.student_no}`
+  ];
+  return codes.some((c) => c === q || (q.length >= 2 && c.startsWith(q)));
+}
 function filteredStudents() {
   const f = state.filter;
   return state.students.filter((s) =>
@@ -428,7 +440,7 @@ function filteredStudents() {
     (!f.grade || s.grade === Number(f.grade)) &&
     (!f.classNo || s.class_no === Number(f.classNo)) &&
     (!f.activeOnly || s.is_active) &&
-    (!f.q || s.name.includes(f.q) || String(s.student_no) === f.q)
+    (!f.q || s.name.includes(f.q) || String(s.student_no) === f.q || studentCodeMatch(s, f.q))
   ).sort((a, b) => a.school_year - b.school_year || a.grade - b.grade ||
                     a.class_no - b.class_no || a.student_no - b.student_no);
 }
@@ -465,7 +477,7 @@ function renderGrant() {
       <div class="row">
         <div><label>학년</label><select id="fGrade">${opt("", f.grade, "전체")}${grades.map((g) => opt(g, f.grade, g + "학년")).join("")}</select></div>
         <div><label>반</label><select id="fClass">${opt("", f.classNo, "전체")}${classes.map((c) => opt(c, f.classNo, c + "반")).join("")}</select></div>
-        <div><label>이름·번호 검색</label><input id="fQ" type="text" value="${esc(f.q)}" placeholder="이름 또는 번호"></div>
+        <div><label>이름·번호 검색</label><input id="fQ" type="text" value="${esc(f.q)}" placeholder="이름 또는 1507 (1학년5반7번)"></div>
         ${isAdmin() ? '<div><label>&nbsp;</label><button id="btnAddStudent">+ 학생 추가</button></div>' : ""}
       </div>
       <div class="row" style="margin-top:14px;background:#f8fafc;border:1px solid var(--line);border-radius:10px;padding:12px">
@@ -1105,11 +1117,13 @@ $("#btnInstall").addEventListener("click", async () => {
   $("#btnInstall").classList.add("hidden");
 });
 window.addEventListener("appinstalled", () => $("#btnInstall").classList.add("hidden"));
-$("#btnBackFromLookup").addEventListener("click", () => {
-  if (DEMO || (state.profile && state.profile.status === "approved")) showView("appView");
-  else if (state.profile) showView("pendingView");
-  else showView("authView");
-});
+document.querySelectorAll(".btn-back-lookup").forEach((b) =>
+  b.addEventListener("click", () => {
+    if (DEMO || (state.profile && state.profile.status === "approved")) showView("appView");
+    else if (state.profile) showView("pendingView");
+    else showView("authView");
+    window.scrollTo(0, 0);
+  }));
 $("#lkYear").value = new Date().getFullYear();
 $("#btnLookup").addEventListener("click", doLookup);
 $("#lkCode").addEventListener("keydown", (e) => { if (e.key === "Enter") doLookup(); });
