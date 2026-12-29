@@ -516,6 +516,7 @@ function renderGrant() {
         <div style="flex:1;min-width:180px"><label>사유 메모 (선택)</label>
           <input id="grantMemo" type="text" style="width:100%" placeholder="교사만 보는 메모 · 민감한 상담 내용은 적지 마세요"></div>
         <button id="btnGrant" class="primary">선택 학생에게 부여 (<span id="selCount">${state.selected.size}</span>명)</button>
+        ${isAdmin() ? `<button id="btnIssueFromGrant" class="teal">선택 학생 조회 코드 발급 (<span id="selCount2">${state.selected.size}</span>명)</button>` : ""}
       </div>
       <div class="table-wrap" style="margin-top:12px"><table>
         <thead><tr><th><input type="checkbox" id="checkAll"></th><th>학년도</th><th>학년</th><th>반</th><th>번호</th>
@@ -535,6 +536,7 @@ function renderGrant() {
   document.querySelectorAll(".stu-check").forEach((c) => c.addEventListener("change", () => {
     c.checked ? state.selected.add(c.dataset.id) : state.selected.delete(c.dataset.id);
     $("#selCount").textContent = state.selected.size;
+    const sc2 = $("#selCount2"); if (sc2) sc2.textContent = state.selected.size;
   }));
   $("#checkAll").addEventListener("change", (e) => {
     list.filter((s) => s.is_active).forEach((s) =>
@@ -551,6 +553,14 @@ function renderGrant() {
   $("#kindReward").addEventListener("click", () => setKind("reward"));
   $("#kindPenalty").addEventListener("click", () => setKind("penalty"));
   $("#btnGrant").addEventListener("click", doGrant);
+  const issueBtn = $("#btnIssueFromGrant");
+  if (issueBtn) issueBtn.addEventListener("click", async () => {
+    const ids = [...state.selected];
+    if (!ids.length) return toast("발급할 학생을 먼저 체크하세요.");
+    if (!confirm(`선택한 ${ids.length}명의 조회 코드를 새로 발급할까요?\n기존 코드는 모두 무효가 됩니다.`)) return;
+    await issueCodes(ids);
+    if (state.issuedCodes.length) issuedCodesModal();
+  });
   const addBtn = $("#btnAddStudent");
   if (addBtn) addBtn.addEventListener("click", () => studentModal(null));
   document.querySelectorAll("[data-edit-student]").forEach((b) =>
@@ -986,13 +996,7 @@ function renderAdmin() {
     if (confirm(`재학생 ${ids.length}명 전원의 조회 코드를 새로 발급할까요?\n기존 코드는 모두 무효가 됩니다.`)) issueCodes(ids);
   });
   const dl = $("#btnDownloadCodes");
-  if (dl) dl.addEventListener("click", () => {
-    downloadCsv("조회코드_발급.csv",
-      [["학년도","학년","반","번호","이름","조회코드"],
-       ...state.issuedCodes.map((c) => [c.school_year, c.grade, c.class_no, c.student_no, c.name, c.view_code])]);
-    state.issuedCodes = [];
-    setTimeout(() => { renderAdmin(); toast("발급 코드를 화면에서 지웠습니다. 배부 후 CSV 파일도 삭제하세요."); }, 300);
-  });
+  if (dl) dl.addEventListener("click", downloadIssuedCodes);
   $("#btnSaveSettings").addEventListener("click", saveSettings);
 }
 
@@ -1051,6 +1055,28 @@ async function saveSettings() {
     }
     renderAll(); toast("단계 기준을 저장했습니다.");
   } catch (e) { toast("저장 실패: " + (e.message || e)); }
+}
+function downloadIssuedCodes() {
+  downloadCsv("조회코드_발급.csv",
+    [["학년도","학년","반","번호","이름","조회코드"],
+     ...state.issuedCodes.map((c) => [c.school_year, c.grade, c.class_no, c.student_no, c.name, c.view_code])]);
+  state.issuedCodes = [];
+  setTimeout(() => { renderAll(); toast("발급 코드를 화면에서 지웠습니다. 배부 후 CSV 파일도 삭제하세요."); }, 300);
+}
+function issuedCodesModal() {
+  const rows = state.issuedCodes.map((c) => `<tr>
+    <td>${c.grade}학년 ${c.class_no}반 ${c.student_no}번</td>
+    <td><strong>${esc(c.name)}</strong></td><td><strong>${esc(c.view_code)}</strong></td></tr>`).join("");
+  openModal(`<h3 style="margin-top:0">조회 코드 발급 완료 (${state.issuedCodes.length}명)</h3>
+    <p class="muted">코드는 지금 한 번만 표시됩니다. 학생·학부모에게 개인별로 전달하세요. 반 전체 명단 형태로 공유하지 마세요.</p>
+    <div class="table-wrap" style="max-height:50vh;overflow:auto"><table>
+      <thead><tr><th>학반번호</th><th>이름</th><th>조회 코드</th></tr></thead>
+      <tbody>${rows}</tbody></table></div>
+    <div class="row" style="justify-content:flex-end;margin-top:12px">
+      <button onclick="closeModal()">닫기</button>
+      <button class="primary" id="btnDownloadCodesModal">CSV 내려받기</button>
+    </div>`);
+  $("#btnDownloadCodesModal").addEventListener("click", () => { downloadIssuedCodes(); closeModal(); });
 }
 async function issueCodes(ids) {
   if (!ids.length) return toast("발급할 학생을 먼저 선택하세요. (학생·부여 탭에서 체크)");
