@@ -860,7 +860,10 @@ function renderAdmin() {
         : '<span class="pill penalty">반려</span>'}</td>
     <td>${t.role !== "admin" ? `
       ${t.status !== "approved" ? `<button class="small" data-teacher-approve="${esc(t.id)}">승인</button>` : ""}
-      ${t.status !== "rejected" ? `<button class="small" data-teacher-reject="${esc(t.id)}">반려</button>` : ""}` : ""}</td></tr>`).join("");
+      ${t.status === "approved" ? `<button class="small" data-teacher-admin="${esc(t.id)}">관리자 지정</button>` : ""}
+      ${t.status !== "rejected" ? `<button class="small" data-teacher-reject="${esc(t.id)}">반려</button>` : ""}`
+      : (state.profile && t.id !== state.profile.id
+        ? `<button class="small" data-teacher-unadmin="${esc(t.id)}">관리자 해제</button>` : "")}</td></tr>`).join("");
 
   const locked = state.students.filter((s) =>
     (s.locked_until && new Date(s.locked_until) > new Date()) || s.failed_attempts > 0);
@@ -882,7 +885,7 @@ function renderAdmin() {
         <thead><tr><th>이름</th><th>이메일</th><th>역할</th><th>상태</th><th></th></tr></thead>
         <tbody>${teacherRows || '<tr><td colspan="5" class="muted">가입한 교사가 없습니다.</td></tr>'}</tbody>
       </table></div>
-      <p class="muted">승인 전 교사는 화면과 서버(RLS/RPC) 모두에서 학생·기록 데이터에 접근할 수 없습니다.</p>
+      <p class="muted">승인 전 교사는 화면과 서버(RLS/RPC) 모두에서 학생·기록 데이터에 접근할 수 없습니다. 관리자로 지정하면 교사 승인, 명단·기준표 관리, 조회 코드 발급까지 모든 관리 권한을 갖습니다.</p>
     </div>
 
     <div class="card"><h2>학생 명단 CSV 가져오기</h2>
@@ -929,6 +932,10 @@ function renderAdmin() {
     b.addEventListener("click", () => setTeacherStatus(b.dataset.teacherApprove, "approved")));
   document.querySelectorAll("[data-teacher-reject]").forEach((b) =>
     b.addEventListener("click", () => setTeacherStatus(b.dataset.teacherReject, "rejected")));
+  document.querySelectorAll("[data-teacher-admin]").forEach((b) =>
+    b.addEventListener("click", () => setTeacherRole(b.dataset.teacherAdmin, "admin")));
+  document.querySelectorAll("[data-teacher-unadmin]").forEach((b) =>
+    b.addEventListener("click", () => setTeacherRole(b.dataset.teacherUnadmin, "teacher")));
   document.querySelectorAll("[data-unlock]").forEach((b) =>
     b.addEventListener("click", () => unlockStudent(b.dataset.unlock)));
   $("#csvFile").addEventListener("change", onCsvFile);
@@ -960,6 +967,23 @@ async function setTeacherStatus(id, status) {
       await loadData();
     }
     renderAll(); toast(status === "approved" ? "승인했습니다." : "반려했습니다.");
+  } catch (e) { toast("처리 실패: " + (e.message || e)); }
+}
+async function setTeacherRole(id, role) {
+  const t = state.teachers.find((x) => x.id === id);
+  const name = t ? (t.display_name || t.email) : "이 교사";
+  const msg = role === "admin"
+    ? `${name} 선생님을 관리자로 지정할까요?\n교사 승인, 명단·기준표 관리, 조회 코드 발급까지 모든 관리 권한을 갖게 됩니다.`
+    : `${name} 선생님의 관리자 권한을 해제할까요?\n일반 교사 권한으로 돌아갑니다.`;
+  if (!confirm(msg)) return;
+  try {
+    if (DEMO) { if (t) t.role = role; }
+    else {
+      const { error } = await sb.rpc("admin_set_teacher_role", { p_teacher_id: id, p_role: role });
+      if (error) throw error;
+      await loadData();
+    }
+    renderAll(); toast(role === "admin" ? "관리자로 지정했습니다." : "관리자 권한을 해제했습니다.");
   } catch (e) { toast("처리 실패: " + (e.message || e)); }
 }
 async function unlockStudent(id) {
