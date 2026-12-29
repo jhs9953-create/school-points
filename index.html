@@ -1188,10 +1188,10 @@ function renderLookupResult(data) {
     return;
   }
   const s = data.student, reward = data.reward_total, penalty = data.penalty_total;
-  const rows = (data.records || []).map((r) => `<tr class="${r.cancelled ? "cancelled" : ""}">
+  const rows = (data.records || []).filter((r) => !r.cancelled).map((r) => `<tr>
     <td>${esc(r.record_date)}</td>
     <td><span class="pill ${r.kind}">${kindLabel(r.kind)} ${r.points}</span></td>
-    <td>${esc(r.category ? r.category + " · " : "")}${esc(r.rule_name)}${r.cancelled ? " (취소됨)" : ""}</td></tr>`).join("");
+    <td>${esc(r.category ? r.category + " · " : "")}${esc(r.rule_name)}</td></tr>`).join("");
   box.innerHTML = `
     <h3 style="margin-top:18px">${s.school_year}학년도 ${s.grade}학년 ${s.class_no}반 ${s.student_no}번 ${esc(s.name)}</h3>
     <div class="lookup-cards">
