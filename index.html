@@ -444,6 +444,31 @@ function filteredStudents() {
   ).sort((a, b) => a.school_year - b.school_year || a.grade - b.grade ||
                     a.class_no - b.class_no || a.student_no - b.student_no);
 }
+function studentHistoryModal(studentId) {
+  const s = studentById(studentId);
+  if (!s) return;
+  const t = totalsMap().get(s.id) || { reward: 0, penalty: 0 };
+  const stage = stageOf(t);
+  const recs = state.records.filter((r) => r.student_id === s.id)
+    .sort((a, b) => String(b.created_at || b.record_date).localeCompare(String(a.created_at || a.record_date)));
+  const rows = recs.map((r) => `<tr class="${r.cancelled_at ? "cancelled" : ""}">
+      <td>${esc(r.record_date)}<div class="muted">${fmtDateTime(r.created_at)} 부여</div></td>
+      <td><span class="pill ${r.kind}">${kindLabel(r.kind)} ${r.points_snapshot}</span></td>
+      <td>${esc(r.category_snapshot ? r.category_snapshot + " · " : "")}${esc(r.rule_name_snapshot)}
+        ${r.memo ? `<div class="muted">${esc(r.memo)}</div>` : ""}
+        ${r.cancelled_at ? `<div class="muted">취소: ${esc(r.cancel_reason || "")}</div>` : ""}</td>
+      <td>${esc(r.teacher_name_snapshot || r.teacher_email_snapshot || "")}</td></tr>`).join("");
+  openModal(`<h3 style="margin-top:0">${esc(studentLabel(s))} 내역</h3>
+    <p class="muted">상점 누계 <strong>${t.reward}</strong> · 벌점 누계 <strong>${t.penalty}</strong> ·
+      합계 <strong>${t.reward - t.penalty}</strong> · <span class="pill ${stage.cls}">${stage.label}</span> · 총 ${recs.length}건</p>
+    <div class="table-wrap" style="max-height:55vh;overflow:auto"><table>
+      <thead><tr><th>날짜</th><th>구분</th><th>항목</th><th>부여 교사</th></tr></thead>
+      <tbody>${rows || '<tr><td colspan="4" class="muted">아직 부여 내역이 없습니다.</td></tr>'}</tbody>
+    </table></div>
+    <div class="row" style="justify-content:flex-end;margin-top:12px">
+      <button class="primary" onclick="closeModal()">닫기</button>
+    </div>`);
+}
 function renderGrant() {
   const f = state.filter, totals = totalsMap();
   const grades = [...new Set(state.students.map((s) => s.grade))].sort();
@@ -463,7 +488,7 @@ function renderGrant() {
     return `<tr>
       <td><input type="checkbox" class="stu-check" data-id="${esc(s.id)}" ${state.selected.has(s.id) ? "checked" : ""} ${s.is_active ? "" : "disabled"}></td>
       <td>${s.school_year}</td><td>${s.grade}</td><td>${s.class_no}</td><td>${s.student_no}</td>
-      <td><strong>${esc(s.name)}</strong>${s.is_active ? "" : ' <span class="pill gray">비재학</span>'}</td>
+      <td><button class="link-btn" data-student-history="${esc(s.id)}" title="학생별 내역 보기"><strong>${esc(s.name)}</strong></button>${s.is_active ? "" : ' <span class="pill gray">비재학</span>'}</td>
       <td style="color:var(--reward);font-weight:700">${t.reward}</td>
       <td style="color:var(--penalty);font-weight:700">${t.penalty}</td>
       <td><strong>${t.reward - t.penalty}</strong></td>
@@ -505,6 +530,8 @@ function renderGrant() {
   };
   bind("#fGrade", "grade"); bind("#fClass", "classNo");
   bindSearchInput("#fQ", (v) => { state.filter.q = v; }, renderGrant);
+  document.querySelectorAll("[data-student-history]").forEach((b) =>
+    b.addEventListener("click", () => studentHistoryModal(b.dataset.studentHistory)));
   document.querySelectorAll(".stu-check").forEach((c) => c.addEventListener("change", () => {
     c.checked ? state.selected.add(c.dataset.id) : state.selected.delete(c.dataset.id);
     $("#selCount").textContent = state.selected.size;
