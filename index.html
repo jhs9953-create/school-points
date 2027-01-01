@@ -310,7 +310,7 @@ const studentById = (id) => state.students.find((s) => s.id === id);
 function showView(name) {
   for (const v of ["authView", "pendingView", "lookupView", "appView"])
     $("#" + v).classList.toggle("hidden", v !== name);
-  $("#btnLogout").classList.toggle("hidden", DEMO || name === "authView");
+  $("#btnLogout").classList.toggle("hidden", DEMO || name === "authView" || name === "lookupView");
 }
 function switchTab(tab) {
   document.querySelectorAll("#mainTabs .tab").forEach((b) =>
