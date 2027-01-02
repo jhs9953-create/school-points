@@ -29,9 +29,10 @@ function openModal(html) {
   if (!$("#modalBack").classList.contains("open")) lastFocus = document.activeElement;
   $("#modalBox").innerHTML = html; $("#modalBack").classList.add("open");
   const h = $("#modalBox h3"); if (h) { h.id = "modalTitle"; $("#modalBox").setAttribute("aria-labelledby", "modalTitle"); }
-  ($("#modalBox input:not([type=checkbox]),#modalBox select,#modalBox textarea") || $("#modalBox")).focus();
+  ($("#modalBox [data-autofocus]") || $("#modalBox input:not([type=checkbox]),#modalBox select,#modalBox textarea") || $("#modalBox")).focus();
 }
 function closeModal() {
+  if (stopVoice) stopVoice();
   $("#modalBack").classList.remove("open"); $("#modalBox").innerHTML = "";
   if (lastFocus && lastFocus.isConnected) lastFocus.focus();
   lastFocus = null;
@@ -270,22 +271,13 @@ function renderHeader() {
   const n = state.teachers.filter((t) => t.status === "pending").length;
   $("#pendingCount").textContent = n; $("#pendingCount").classList.toggle("hidden", !n);
 }
-// 한글 입력 조합 중 화면을 다시 그리면 글자가 깨지므로, 조합이 끝난 뒤에만 검색한다.
-function bindSearchInput(selector, apply, render) {
-  const el = $(selector); if (!el) return;
-  let composing = false, timer = null;
-  const run = () => {
-    apply(el.value.trim());
-    const pos = el.selectionStart;
-    render();
-    const next = $(selector);
-    if (next) { next.focus(); try { next.setSelectionRange(pos, pos); } catch (_) {} }
-  };
-  el.addEventListener("compositionstart", () => { composing = true; });
-  el.addEventListener("compositionend", () => { composing = false; run(); });
-  el.addEventListener("input", (e) => {
-    if (composing || e.isComposing) return;
-    clearTimeout(timer); timer = setTimeout(run, 250);
+// 검색칸을 다시 만들면 안드로이드 키패드가 숫자에서 한글로 돌아가므로, 입력칸은 두고 목록만 다시 그린다.
+// 조합 중인 낱자(예: '김ㅁ'의 ㅁ)는 빼고 찾는다.
+function bindSearchInput(selector, apply, renderList) {
+  const el = $(selector); let timer = null;
+  el.addEventListener("input", () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => { if (!el.isConnected) return; apply(el.value.trim().replace(/[ㄱ-ㅎㅏ-ㅣ]+$/, "")); renderList(); }, 200);
   });
 }
 
@@ -397,31 +389,21 @@ function renderGrant() {
   const pool = state.students.filter(inYear);
   const grades = [...new Set(pool.map((s) => s.grade))].sort((a, b) => a - b);
   const classes = [...new Set(pool.filter((s) => !f.grade || s.grade === Number(f.grade)).map((s) => s.class_no))].sort((a, b) => a - b);
-  const list = filteredStudents(), selectable = list.filter((s) => s.is_active);
-  const allOn = selectable.length > 0 && selectable.every((s) => state.selected.has(s.id));
+  let selectable = [];
   const rules = state.rules.filter((r) => r.is_active && r.kind === k).sort(ruleSort);
   if (!rules.some((r) => r.id === d[k])) d[k] = "";
   const cats = [...new Set(rules.map((r) => r.category || "기타"))];
-  const rows = list.map((s) => { const t = totals.get(s.id), stage = stageOf(t), on = state.selected.has(s.id);
-    return `<tr data-row="${esc(s.id)}" class="${on ? "sel" : ""} ${s.is_active ? "" : "off-row"}">
-      <td><input type="checkbox" data-id="${esc(s.id)}" aria-label="${esc(studentLabel(s))} 선택" ${on ? "checked" : ""} ${s.is_active ? "" : "disabled"}></td>
-      <td>${state.year ? "" : s.school_year + " "}${s.grade}-${s.class_no}-${s.student_no}</td>
-      <td><button type="button" class="link" data-student-history="${esc(s.id)}" title="받은 상벌점 보기">${esc(s.name)}</button>${s.is_active ? "" : ' <span class="pill">비재학</span>'}</td>
-      <td class="n r hide-s">${t.reward}</td><td class="n p hide-s">${t.penalty}</td><td class="n"><strong>${net(t.reward - t.penalty)}</strong></td>
-      <td><span class="pill ${stage.cls}">${stage.label}</span></td>
-      ${isAdmin() ? `<td><button type="button" class="small" data-edit-student="${esc(s.id)}">수정</button></td>` : ""}</tr>`; }).join("");
-
   $("#tab-grant").innerHTML = `<div class="grant">
-    <div class="card"><div class="card-head"><h2>학생 선택</h2>${isAdmin() ? '<button type="button" id="btnAddStudent" class="small soft">학생 추가</button>' : ""}</div>
+    <div class="card"><div class="card-head"><h2>학생 선택</h2><div class="head-btns">${isAdmin() ? '<button type="button" id="btnAddStudent" class="small">학생 추가</button>' : ""}<button type="button" id="btnVoice" class="small soft"><svg class="ico" viewBox="0 0 24 24"><path d="M12 3a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3zM6 11a6 6 0 0 0 12 0M12 17v4"/></svg>말로 입력</button></div></div>
       <div class="filters">
         <div><label for="fGrade">학년</label><select id="fGrade">${optHtml("", f.grade, "전체")}${grades.map((g) => optHtml(g, f.grade, g + "학년")).join("")}</select></div>
         <div><label for="fClass">반</label><select id="fClass">${optHtml("", f.classNo, "전체")}${classes.map((c) => optHtml(c, f.classNo, c + "반")).join("")}</select></div>
-        <div class="grow"><label for="fQ">이름·번호 검색</label><input id="fQ" type="search" value="${esc(f.q)}" placeholder="이름 또는 1507 (1학년 5반 7번)"></div>
+        <div class="grow"><label for="fQ">이름·번호 검색</label><input id="fQ" type="search" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="search" value="${esc(f.q)}" placeholder="이름 또는 1507 (1학년 5반 7번)"></div>
       </div>
       <label class="check" style="margin:12px 0 4px"><input type="checkbox" id="fInactive" ${f.activeOnly ? "" : "checked"}> 비재학 학생도 보기</label>
-      <div class="table-wrap"><table class="stu"><thead><tr><th style="width:36px"><input type="checkbox" id="checkAll" aria-label="보이는 학생 모두 선택" ${allOn ? "checked" : ""}></th>
+      <div class="table-wrap"><table class="stu"><thead><tr><th style="width:36px"><input type="checkbox" id="checkAll" aria-label="보이는 학생 모두 선택"></th>
         <th>학년-반-번호</th><th>이름</th><th class="n hide-s">상점</th><th class="n hide-s">벌점</th><th class="n">합계</th><th>단계</th>${isAdmin() ? "<th></th>" : ""}</tr></thead>
-        <tbody>${rows || `<tr><td colspan="8" class="empty">${pool.length ? "조건에 맞는 학생이 없습니다. 학년·반이나 검색어를 바꿔 보세요." : "이 학년도의 학생 명단이 없습니다."}</td></tr>`}</tbody></table></div>
+        <tbody id="stuBody"></tbody></table></div>
     </div>
     <div class="card panel" id="grantPanel">
       <div class="seg ${k === "penalty" ? "penalty" : ""}" role="group" aria-label="상점 또는 벌점">
@@ -452,18 +434,33 @@ function renderGrant() {
   const bind = (sel, key) => $(sel).addEventListener("change", (e) => { f[key] = e.target.value; if (key === "grade") f.classNo = ""; renderGrant(); });
   bind("#fGrade", "grade"); bind("#fClass", "classNo");
   $("#fInactive").addEventListener("change", (e) => { f.activeOnly = !e.target.checked; renderGrant(); });
-  bindSearchInput("#fQ", (v) => { f.q = v; }, renderGrant);
-  bindHistory("#tab-grant");
+  bindSearchInput("#fQ", (v) => { f.q = v; }, () => drawList());
   const pick = (id, on) => {
     on ? state.selected.add(id) : state.selected.delete(id);
     const tr = $(`[data-row="${CSS.escape(id)}"]`); tr.classList.toggle("sel", on); tr.querySelector("input").checked = on;
     $("#checkAll").checked = selectable.every((s) => state.selected.has(s.id)); paint();
   };
-  $$("[data-row]").forEach((tr) => tr.addEventListener("click", (e) => {
-    const box = tr.querySelector("input");
-    if (box.disabled || e.target.closest("button")) return;
-    pick(tr.dataset.row, e.target === box ? box.checked : !box.checked);
-  }));
+  const drawList = () => {
+    const list = filteredStudents(); selectable = list.filter((s) => s.is_active);
+    const rows = list.map((s) => { const t = totals.get(s.id), stage = stageOf(t), on = state.selected.has(s.id);
+      return `<tr data-row="${esc(s.id)}" class="${on ? "sel" : ""} ${s.is_active ? "" : "off-row"}">
+        <td><input type="checkbox" data-id="${esc(s.id)}" aria-label="${esc(studentLabel(s))} 선택" ${on ? "checked" : ""} ${s.is_active ? "" : "disabled"}></td>
+        <td>${state.year ? "" : s.school_year + " "}${s.grade}-${s.class_no}-${s.student_no}</td>
+        <td><button type="button" class="link" data-student-history="${esc(s.id)}" title="받은 상벌점 보기">${esc(s.name)}</button>${s.is_active ? "" : ' <span class="pill">비재학</span>'}</td>
+        <td class="n r hide-s">${t.reward}</td><td class="n p hide-s">${t.penalty}</td><td class="n"><strong>${net(t.reward - t.penalty)}</strong></td>
+        <td><span class="pill ${stage.cls}">${stage.label}</span></td>
+        ${isAdmin() ? `<td><button type="button" class="small" data-edit-student="${esc(s.id)}">수정</button></td>` : ""}</tr>`; }).join("");
+    $("#stuBody").innerHTML = rows || `<tr><td colspan="8" class="empty">${pool.length ? "조건에 맞는 학생이 없습니다. 학년·반이나 검색어를 바꿔 보세요." : "이 학년도의 학생 명단이 없습니다."}</td></tr>`;
+    $("#checkAll").checked = selectable.length > 0 && selectable.every((s) => state.selected.has(s.id));
+    $$("[data-row]").forEach((tr) => tr.addEventListener("click", (e) => {
+      const box = tr.querySelector("input");
+      if (box.disabled || e.target.closest("button")) return;
+      pick(tr.dataset.row, e.target === box ? box.checked : !box.checked);
+    }));
+    bindHistory("#tab-grant");
+    $$("[data-edit-student]").forEach((b) => b.addEventListener("click", () => studentModal(studentById(b.dataset.editStudent))));
+  };
+  drawList();
   $("#checkAll").addEventListener("change", (e) => {
     selectable.forEach((s) => e.target.checked ? state.selected.add(s.id) : state.selected.delete(s.id)); renderGrant(); });
   $("#grantRule").addEventListener("change", (e) => { d[k] = e.target.value; });
@@ -471,26 +468,34 @@ function renderGrant() {
   $("#grantMemo").addEventListener("input", (e) => { d.memo = e.target.value; });
   $$("[data-kind]").forEach((b) => b.addEventListener("click", () => { if (k !== b.dataset.kind) { state.grantKind = b.dataset.kind; renderGrant(); $(`[data-kind=${state.grantKind}]`).focus(); } }));
   $("#btnGrant").addEventListener("click", doGrant);
+  $("#btnVoice").addEventListener("click", voiceModal);
   $("#fab").addEventListener("click", () => $("#grantPanel").scrollIntoView({ behavior: "smooth" }));
   if (isAdmin()) {
     $("#btnIssueFromGrant").addEventListener("click", issueSelected);
     $("#btnAddStudent").addEventListener("click", () => studentModal(null));
-    $$("[data-edit-student]").forEach((b) => b.addEventListener("click", () => studentModal(studentById(b.dataset.editStudent))));
   }
 }
 async function doGrant() {
   if (busy) return;
   const rule = state.rules.find((r) => r.id === $("#grantRule").value), date = $("#grantDate").value || todayStr(), memo = $("#grantMemo").value.trim();
-  const sel = [...state.selected].map(studentById).filter((s) => s && s.is_active).sort(bySeat), ids = sel.map((s) => s.id);
+  const ids = [...state.selected];
   if (!ids.length) return toast("학생을 먼저 선택하세요.");
   if (!rule) { toast("상벌점 항목을 고르세요."); return $("#grantRule").focus(); }
-  if (date > todayStr()) return toast("오늘 이후 날짜로는 기록할 수 없습니다.");
+  if (!await grantTo(ids, rule, date, memo, $("#btnGrant"))) return;
+  state.selected.clear(); state.draft.memo = ""; state.draft.date = ""; renderAll();
+}
+// 확인 창을 거쳐 실제로 기록한다. 기록했으면 true.
+async function grantTo(list, rule, date, memo, btn) {
+  if (busy) return false;
+  const sel = list.map(studentById).filter((s) => s && s.is_active).sort(bySeat), ids = sel.map((s) => s.id);
+  if (!ids.length) { toast("학생을 먼저 선택하세요."); return false; }
+  if (date > todayStr()) { toast("오늘 이후 날짜로는 기록할 수 없습니다."); return false; }
   const dup = sel.filter((s) => state.records.some((r) => !r.cancelled_at && r.student_id === s.id && r.rule_id === rule.id && r.record_date === date));
   const names = (a) => a.slice(0, 8).map((s) => s.name).join(", ") + (a.length > 8 ? ` 외 ${a.length - 8}명` : "");
   const label = kindLabel(rule.kind);
   if (!await ask({ title: `${ids.length}명에게 ${label} ${rule.points}점을 줄까요?`, text: `${names(sel)}\n항목: ${rule.name}\n날짜: ${date}`,
-    warn: dup.length ? `같은 날짜에 같은 항목을 이미 받은 학생이 있습니다: ${names(dup)}` : "", ok: `${label} 주기`, danger: rule.kind === "penalty" })) return;
-  const r = await act(`${label} 부여`, $("#btnGrant"), async () => {
+    warn: dup.length ? `같은 날짜에 같은 항목을 이미 받은 학생이 있습니다: ${names(dup)}` : "", ok: `${label} 주기`, danger: rule.kind === "penalty" })) return false;
+  const r = await act(`${label} 부여`, btn, async () => {
     if (!DEMO) return rpc("grant_points", { p_student_ids: ids, p_rule_id: rule.id, p_record_date: date, p_memo: memo });
     for (const sid of ids) state.records.unshift({ id: "demo-rec-" + Date.now() + "-" + sid, student_id: sid, rule_id: rule.id, kind: rule.kind,
       category_snapshot: rule.category, rule_name_snapshot: rule.name, points_snapshot: rule.points, record_date: date, memo,
@@ -498,8 +503,9 @@ async function doGrant() {
       created_at: new Date().toISOString(), cancelled_at: null, cancelled_by: null, cancel_reason: null });
     return ids.length;
   });
-  if (!r.ok) return;
-  state.selected.clear(); state.draft.memo = ""; state.draft.date = ""; renderAll(); toast(`${r.value}명에게 ${label} ${rule.points}점을 줬습니다.`);
+  if (!r.ok) return false;
+  toast(`${r.value}명에게 ${label} ${rule.points}점을 줬습니다.`);
+  return true;
 }
 const intIn = (v, a, b) => Number.isInteger(v) && v >= a && v <= b;
 const validSeat = (r) => intIn(r.school_year, 2000, 2100) && intIn(r.grade, 1, 6) && intIn(r.class_no, 1, 50) && intIn(r.student_no, 1, 99) && r.name;
@@ -527,6 +533,162 @@ function studentModal(s) {
   });
 }
 
+/* ================= 말로 입력 =================
+   음성은 브라우저(구글·애플)의 음성인식이 글자로 바꾸고, 학생·항목 찾기는 이 화면 안에서만 한다.
+   알아들은 내용은 채우기만 하며, 선생님이 버튼을 눌러 확인해야 기록된다. */
+const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+const KO_DIGIT = { 영: 0, 공: 0, 일: 1, 이: 2, 삼: 3, 사: 4, 오: 5, 육: 6, 륙: 6, 칠: 7, 팔: 8, 구: 9 };
+function koNum(t) {
+  if (/^\d+$/.test(t)) return Number(t);
+  if (!/[십백천]/.test(t)) return Number([...t].map((c) => KO_DIGIT[c]).join(""));
+  let sum = 0, cur = 0;
+  for (const c of t) { const u = { 십: 10, 백: 100, 천: 1000 }[c]; if (u) { sum += (cur || 1) * u; cur = 0; } else cur = KO_DIGIT[c]; }
+  return sum + cur;
+}
+function parseVoice(raw) {
+  const out = { ids: [], missing: [], choose: [], kind: "", rule: null, near: [] };
+  const pool = state.students.filter((s) => s.is_active && inYear(s)), D = "영공일이삼사오육륙칠팔구";
+  const add = (found, label) => {
+    if (!found.length) { if (!out.missing.includes(label)) out.missing.push(label); }
+    else if (found.length > 1) out.choose.push({ label, ids: found.map((s) => s.id) });
+    else if (!out.ids.includes(found[0].id)) out.ids.push(found[0].id);
+  };
+  let text = " " + String(raw || "").normalize("NFC") + " ";
+  // 1) 3601처럼 붙여 말한 학반번호: '3,601', '3 6 0 1', '삼육공일', '삼천육백일'로 적혀도 알아듣는다.
+  text = text.replace(/(\d),(?=\d{3}(?!\d))/g, "$1")
+    .replace(/(\d)천\s*(\d{1,3})(?!\d)/g, (_, a, b) => String(a * 1000 + Number(b)))
+    .replace(new RegExp(`[${D}]{4,5}(?=[\\s,번]|$)`, "g"), (t) => [...t].map((c) => KO_DIGIT[c]).join(""))
+    .replace(new RegExp(`[${D}]천(?:[${D}]?백)?(?:[${D}]?십)?[${D}]?(?=[\\s,번])`, "g"), (t) => koNum(t) % 1000 ? String(koNum(t)) : t)
+    .replace(/(\D)(\d(?:\s\d){3,4})(?!\s?\d)(?!\s*(?:학년|반))/g, (_, a, b) => a + b.replace(/\s/g, ""))
+    .replace(/(\D)(\d{2})\s(\d{2})(?!\d)(?!\s*(?:학년|반|번))/g, "$1$2$3")
+    .replace(/\d{8,}/g, (t) => t.length % 4 ? t : t.match(/\d{4}/g).join(" ")) // 이어 말해 붙어 버린 31013102
+    .replace(/(\D)(\d{4,5})(?!\d|\s*년)(?:\s*번)?/g, (_, a, code) => {
+      add(pool.filter((s) => [`${s.grade}${s.class_no}${pad2(s.student_no)}`, `${s.grade}${pad2(s.class_no)}${pad2(s.student_no)}`].includes(code)), code);
+      return a + " ";
+    });
+  // 2) 3학년 6반 1번, 2번 / 1번부터 5번까지
+  const re = new RegExp(`(\\d+|[${D}십]{1,3})\\s*(학년|반|번)`, "g"), link = /^(?:\s|,|그리고|하고|이랑|랑|이와|과|와|까지)*$/;
+  let m, g = 0, c = 0, end = -1, lastNo = 0, rest = "", from = 0;
+  while ((m = re.exec(text))) {
+    const gap = end < 0 ? null : text.slice(end, m.index), n = koNum(m[1]), digit = /^\d/.test(m[1]);
+    const joined = gap !== null && link.test(gap), range = gap !== null && /^\s*부터\s*$/.test(gap) && lastNo > 0;
+    if (m[2] === "학년") { g = n; c = 0; lastNo = 0; }
+    else if (m[2] === "반") { if (!joined && !digit) continue; c = n; lastNo = 0; if (!g) g = Number(state.filter.grade) || 0; }
+    else {
+      if (m[1] === "이" && /^\s*(?:주|달|에|학기|시간|일|엔|만)/.test(text.slice(re.lastIndex))) continue;
+      if (!(joined || range) || !g || !c) continue; // '이번 주', '청소 2번'을 번호로 오해하지 않게
+      for (let k = range && n > lastNo && n - lastNo < 50 ? lastNo + 1 : n; k <= n; k++)
+        add(pool.filter((s) => s.grade === g && s.class_no === c && s.student_no === k), `${g}학년 ${c}반 ${k}번`);
+      lastNo = n;
+    }
+    rest += text.slice(from, m.index) + " "; from = end = re.lastIndex;
+  }
+  rest += text.slice(from);
+  if (g && c && !lastNo) out.missing.push(`${g}학년 ${c}반 학생의 번호`);
+  // 3) 이름
+  for (const name of new Set(pool.map((s) => s.name))) {
+    if (name.length < 2 || !rest.includes(name)) continue;
+    const same = pool.filter((s) => s.name === name);
+    if (!same.some((s) => out.ids.includes(s.id))) add(same, name);
+    rest = rest.split(name).join(" ");
+  }
+  // 4) 상점·벌점과 항목
+  const pen = /벌\s*점/.test(rest), rew = /상\s*점/.test(rest);
+  if (pen !== rew) out.kind = pen ? "penalty" : "reward";
+  const clean = (t) => t.replace(/[^0-9A-Za-z가-힣]/g, "");
+  const said = clean(rest.replace(/[상벌]\s*점/g, " ").replace(new RegExp(`(\\d+|[${D}십]+)\\s*점`, "g"), " ")
+    .replace(/부터|까지|학생|에게|한테|으로|입력|부여|기록|해\s*주세요|해\s*줘|주세요|줘요?|그리고/g, " "));
+  const pairs = (t) => t.length < 2 ? [t] : [...new Set([...t].slice(1).map((x, i) => t[i] + x))];
+  if (said) {
+    const a = pairs(said);
+    const scored = state.rules.filter((r) => r.is_active && (!out.kind || r.kind === out.kind)).map((r) => {
+      const name = clean(r.name), b = pairs(name), hit = (x, y) => x.filter((v) => y.includes(v)).length / x.length;
+      const p = hit(a, pairs(clean(r.category || "") + name)), q = hit(b, a);
+      return { r, s: name === said ? 2 : Math.max(p, q) * 0.7 + Math.min(p, q) * 0.3 };
+    }).filter((x) => x.s >= 0.3).sort((x, y) => y.s - x.s);
+    if (scored.length && scored[0].s >= 0.5 && (!scored[1] || scored[0].s - scored[1].s >= 0.12)) { out.rule = scored[0].r.id; out.kind = scored[0].r.kind; }
+    else out.near = scored.slice(0, 5).map((x) => x.r.id);
+  }
+  return out;
+}
+let stopVoice = null;
+function voiceModal() {
+  const KEY = "school-points:voice-ok"; let known = false; try { known = localStorage.getItem(KEY) === "1"; } catch (_) {}
+  const rules = state.rules.filter((r) => r.is_active).sort(ruleSort);
+  openModal(`<h3>말로 입력</h3>
+    <div class="voice"><button type="button" id="vMic" class="mic" data-autofocus aria-label="말하기 시작"><svg viewBox="0 0 24 24"><path d="M12 3a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3zM6 11a6 6 0 0 0 12 0M12 17v4"/></svg></button>
+      <p id="vStatus" role="status"></p><p class="hint">예: 3학년 6반 1번 지각 벌점 / 3601, 3602 봉사 상점</p></div>
+    <div class="field"><label for="vText">알아들은 말 (직접 고칠 수 있습니다)</label><input id="vText" type="text" maxlength="200" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="여기를 눌러 키보드로 입력해도 됩니다"></div>
+    <div id="vStudents" aria-live="polite"></div>
+    <div class="field"><label for="vRule">항목</label><select id="vRule"><option value="">항목을 고르세요</option>${["reward", "penalty"].map((k) =>
+      `<optgroup label="${kindLabel(k)}">${rules.filter((r) => r.kind === k).map((r) => optHtml(r.id, "", `${r.name} (${kindLabel(k)} ${r.points}점)`)).join("")}</optgroup>`).join("")}</select><div id="vNear"></div></div>
+    <p class="hint">음성은 구글이나 애플 서버에서 글자로 바뀔 수 있습니다. 학생 이름 대신 학반번호로 말하세요.</p>
+    <div class="actions v-actions"><button type="button" data-close>닫기</button><button type="button" id="vFill">메모·날짜도 입력</button><button type="button" id="vGrant" class="primary">상벌점 주기</button></div>`);
+  let ids = [], choose = [], missing = [], kind = "", near = [], rec = null;
+  const status = (t, bad) => { const e = $("#vStatus"); if (e) { e.textContent = t; e.classList.toggle("p", !!bad); } };
+  const draw = () => {
+    const chip = (s, attr, tail) => `<button type="button" class="chip" ${attr}="${esc(s.id)}">${s.grade}-${s.class_no}-${s.student_no} ${esc(s.name)}${tail}</button>`;
+    $("#vStudents").innerHTML = ($("#vText").value.trim() ? `<strong>학생 ${ids.length}명</strong><div class="chips">${ids.map((i) => chip(studentById(i), "data-v-off", " ×")).join("") || '<span class="muted">학년, 반, 번호를 말해 주세요.</span>'}</div>` : "") +
+      choose.map((c) => `<div class="notice demo">'${esc(c.label)}'에 맞는 학생이 여러 명입니다. 고르세요.<div class="chips">${c.ids.map((i) => chip(studentById(i), "data-v-on", state.year ? "" : ` (${studentById(i).school_year})`)).join("")}</div></div>`).join("") +
+      (missing.length ? `<div class="notice error">명단에서 찾지 못했습니다: ${esc(missing.join(", "))}</div>` : "");
+    $("#vNear").innerHTML = near.length && !$("#vRule").value ? `<p class="hint">혹시 이 항목인가요?</p><div class="chips" style="margin-bottom:0">${near.map((i) => { const r = state.rules.find((x) => x.id === i); return `<button type="button" class="chip" data-v-rule="${esc(i)}">${esc(r.name)} (${kindLabel(r.kind)} ${r.points}점)</button>`; }).join("")}</div>` : "";
+    const rule = state.rules.find((r) => r.id === $("#vRule").value), b = $("#vGrant");
+    b.disabled = !ids.length || !rule || choose.length > 0 || missing.length > 0; $("#vFill").disabled = !ids.length;
+    b.className = "primary" + (rule ? " is-" + rule.kind : "");
+    b.textContent = rule && ids.length ? `${ids.length}명에게 ${kindLabel(rule.kind)} ${rule.points}점 주기` : "상벌점 주기";
+    $$("[data-v-off]").forEach((x) => x.onclick = () => { ids = ids.filter((i) => i !== x.dataset.vOff); draw(); });
+    $$("[data-v-on]").forEach((x) => x.onclick = () => { if (!ids.includes(x.dataset.vOn)) ids.push(x.dataset.vOn); choose = choose.filter((c) => !c.ids.includes(x.dataset.vOn)); draw(); });
+    $$("[data-v-rule]").forEach((x) => x.onclick = () => { $("#vRule").value = x.dataset.vRule; draw(); });
+  };
+  const read = () => { const v = parseVoice($("#vText").value); ({ ids, choose, missing, kind, near } = v); $("#vRule").value = v.rule || ""; draw(); return v; };
+  const listening = (on) => { const m = $("#vMic"); if (!m) return; m.classList.toggle("on", on); m.setAttribute("aria-label", on ? "듣기 멈추기" : "말하기 시작"); };
+  const KEYBOARD = "아래 칸을 누르고 키보드의 마이크로 말해 보세요.";
+  const start = () => {
+    if (rec) { rec.stop(); return; }
+    const r = new SpeechRec(); let heard = false, failed = false;
+    r.lang = "ko-KR"; r.interimResults = true; r.continuous = false; r.maxAlternatives = 3;
+    r.onstart = () => { if (rec === r) { listening(true); status("듣고 있습니다. 말씀하세요."); } };
+    r.onresult = (e) => {
+      if (rec !== r || !$("#vText")) return;
+      const all = [...e.results], last = all[all.length - 1], head = all.slice(0, -1).map((x) => x[0].transcript).join(" ");
+      let best = (head + " " + last[0].transcript).trim(); heard = true;
+      if (last.isFinal) { // 후보 가운데 명단·기준표와 가장 잘 맞는 문장을 고른다.
+        try { localStorage.setItem(KEY, "1"); } catch (_) {}
+        const score = (t) => { const v = parseVoice(t); return (v.ids.length ? 2 : 0) + (v.rule ? 2 : v.near.length ? 1 : 0) - v.missing.length * 2 - v.choose.length * 0.5; };
+        let top = score(best);
+        for (const alt of [...last].slice(1)) { const t = (head + " " + alt.transcript).trim(), s = score(t); if (s > top) { top = s; best = t; } }
+      }
+      $("#vText").value = best; if (last.isFinal) read();
+    };
+    r.onerror = (e) => { if (rec !== r || e.error === "aborted") return; failed = true;
+      status({ "not-allowed": "마이크가 차단돼 있습니다. 브라우저 설정에서 이 사이트의 마이크를 허용하세요.", "service-not-allowed": "이 기기에서는 음성인식을 쓸 수 없습니다. " + KEYBOARD,
+        "no-speech": "소리가 들리지 않았습니다. 마이크를 눌러 다시 말씀하세요.", "audio-capture": "마이크를 찾지 못했습니다.", network: "음성인식 서버에 연결하지 못했습니다. " + KEYBOARD }[e.error] || "음성을 알아듣지 못했습니다. " + KEYBOARD, true); };
+    r.onend = () => { if (rec !== r) return; rec = null; listening(false); if (!$("#vText")) return;
+      if (heard) { read(); if (!failed) status("내용을 확인하세요. 다시 말하려면 마이크를 누르세요."); } else if (!failed) status("마이크를 누르고 말씀하세요."); };
+    rec = r; status("마이크를 켜는 중입니다.");
+    try { r.start(); } catch (e) { console.error(e); rec = null; listening(false); status("음성인식을 시작하지 못했습니다. " + KEYBOARD, true); }
+  };
+  stopVoice = () => { const r = rec; rec = null; stopVoice = null; if (r) try { r.abort(); } catch (_) {} };
+  let timer = null;
+  $("#vText").addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(() => { if ($("#vText")) read(); }, 250); });
+  $("#vRule").addEventListener("change", draw);
+  $("#vFill").addEventListener("click", () => {
+    const rule = state.rules.find((r) => r.id === $("#vRule").value), k = rule ? rule.kind : kind;
+    ids.forEach((i) => state.selected.add(i)); if (k) state.grantKind = k; if (rule) state.draft[k] = rule.id;
+    closeModal(); renderGrant(); $("#grantPanel").scrollIntoView({ behavior: "smooth", block: "nearest" });
+  });
+  $("#vGrant").addEventListener("click", async (e) => {
+    if (stopVoice) { const keep = stopVoice; if (rec) keep(); }
+    const rule = state.rules.find((r) => r.id === $("#vRule").value), list = ids.slice();
+    if (!rule || !list.length) return;
+    if (await grantTo(list, rule, state.draft.date || todayStr(), "", e.target)) { list.forEach((i) => state.selected.delete(i)); closeModal(); renderAll(); }
+  });
+  draw();
+  if (!SpeechRec) { $("#vMic").disabled = true; status("이 브라우저는 마이크 버튼을 지원하지 않습니다. " + KEYBOARD); }
+  else { $("#vMic").addEventListener("click", start); if (known) start(); else status("마이크를 누르고 말씀하세요. 처음에는 마이크 사용을 허용해 주세요."); }
+}
+document.addEventListener("visibilitychange", () => { if (document.hidden && stopVoice) { const open = !!$("#vText"); stopVoice(); if (open) closeModal(); } });
+
 /* ================= 내역 ================= */
 function filteredRecords() {
   const f = state.recFilter;
@@ -535,22 +697,28 @@ function filteredRecords() {
       (!f.q || (s && (s.name.includes(f.q) || studentCodeMatch(s, f.q))) || r.rule_name_snapshot.includes(f.q)); });
 }
 function renderRecords() {
-  const f = state.recFilter, list = filteredRecords(), shown = list.slice(0, state.recLimit);
-  $("#tab-records").innerHTML = `<div class="card"><div class="card-head"><h2>부여 내역 <span class="muted num">${list.length}건</span></h2>
+  const f = state.recFilter;
+  $("#tab-records").innerHTML = `<div class="card"><div class="card-head"><h2>부여 내역 <span class="muted num" id="recCount"></span></h2>
       ${isAdmin() ? '<button type="button" id="btnExportRecords" class="small soft">CSV 내려받기</button>' : ""}</div>
     <div class="filters">
       <div><label for="rKind">구분</label><select id="rKind">${optHtml("", f.kind, "전체")}${optHtml("reward", f.kind, "상점")}${optHtml("penalty", f.kind, "벌점")}</select></div>
       <div><label for="rFrom">시작일</label><input id="rFrom" type="date" value="${esc(f.from)}"></div>
       <div><label for="rTo">종료일</label><input id="rTo" type="date" value="${esc(f.to)}"></div>
-      <div class="grow"><label for="rQ">학생·항목 검색</label><input id="rQ" type="search" value="${esc(f.q)}"></div></div>
+      <div class="grow"><label for="rQ">학생·항목 검색</label><input id="rQ" type="search" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="search" value="${esc(f.q)}"></div></div>
     <p class="hint" style="margin-bottom:10px">취소한 기록도 삭제되지 않고 사유와 함께 남습니다.</p>
-    ${shown.length ? `<ul class="log">${shown.map((r) => recordLi(r, true)).join("")}</ul>` : '<p class="empty">조건에 맞는 내역이 없습니다.</p>'}
-    ${list.length > shown.length ? `<button type="button" class="more" id="moreRec">100건 더 보기 (${shown.length}/${list.length})</button>` : ""}</div>`;
+    <div id="recList"></div></div>`;
   const bind = (id, key) => $(id).addEventListener("change", (e) => { f[key] = e.target.value; state.recLimit = 100; renderRecords(); });
   bind("#rKind", "kind"); bind("#rFrom", "from"); bind("#rTo", "to");
-  bindSearchInput("#rQ", (v) => { f.q = v; state.recLimit = 100; }, renderRecords);
-  if ($("#moreRec")) $("#moreRec").onclick = () => { const y = scrollY; state.recLimit += 100; renderRecords(); scrollTo(0, y); };
+  bindSearchInput("#rQ", (v) => { f.q = v; state.recLimit = 100; }, drawRecords);
   if ($("#btnExportRecords")) $("#btnExportRecords").addEventListener("click", exportRecordsCsv);
+  drawRecords();
+}
+function drawRecords() {
+  const list = filteredRecords(), shown = list.slice(0, state.recLimit);
+  $("#recCount").textContent = `${list.length}건`;
+  $("#recList").innerHTML = `${shown.length ? `<ul class="log">${shown.map((r) => recordLi(r, true)).join("")}</ul>` : '<p class="empty">조건에 맞는 내역이 없습니다.</p>'}
+    ${list.length > shown.length ? `<button type="button" class="more" id="moreRec">100건 더 보기 (${shown.length}/${list.length})</button>` : ""}`;
+  if ($("#moreRec")) $("#moreRec").onclick = () => { const y = scrollY; state.recLimit += 100; drawRecords(); scrollTo(0, y); };
   $$("[data-cancel]").forEach((b) => b.addEventListener("click", () => cancelModal(b.dataset.cancel)));
   $$("[data-edit-record]").forEach((b) => b.addEventListener("click", () => editRecordModal(b.dataset.editRecord)));
 }
