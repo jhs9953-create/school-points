@@ -218,3 +218,4 @@ details.card summary{font-weight:700;font-size:16px;cursor:pointer} details.card
 @keyframes listen{0%{outline:0 solid rgba(192,38,54,.45)}100%{outline:16px solid rgba(192,38,54,0)}}
 #vStudents .notice{margin-bottom:14px} #vStudents .notice .chips{margin-bottom:0} #vNear .hint{margin-bottom:6px}
 @media(max-width:760px){.v-actions{display:grid;grid-template-columns:1fr 2fr} #vGrant{grid-column:1/-1;grid-row:1;min-height:52px;font-size:17px}}
+.guess{background:var(--amber-soft);color:#5f3a00;border-radius:10px;padding:10px 12px;margin-top:8px;font-size:14px}

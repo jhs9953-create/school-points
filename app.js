@@ -545,8 +545,32 @@ function koNum(t) {
   for (const c of t) { const u = { 십: 10, 백: 100, 천: 1000 }[c]; if (u) { sum += (cur || 1) * u; cur = 0; } else cur = KO_DIGIT[c]; }
   return sum + cur;
 }
+// 발음 비교: 글자를 초성·중성·종성으로 나눠, 소리가 가까우면 차이를 작게 친다. (지갑 ≒ 지각)
+const CHO = "ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ", JUNG = "ㅏㅐㅑㅒㅓㅔㅕㅖㅗㅘㅙㅚㅛㅜㅝㅞㅟㅠㅡㅢㅣ";
+const JONG = ["", ..."ㄱㄲㄳㄴㄵㄶㄷㄹㄺㄻㄼㄽㄾㄿㅀㅁㅂㅄㅅㅆㅇㅈㅊㅋㅌㅍㅎ"];
+const near1 = (groups, a, b) => a === b ? 0 : groups.some((g) => g.includes(a) && g.includes(b)) ? 1 : 2;
+function syllableGap(a, b) { // 0(같음) ~ 1(전혀 다름)
+  if (a === b) return 0;
+  const x = a.charCodeAt(0) - 0xac00, y = b.charCodeAt(0) - 0xac00;
+  if (x < 0 || y < 0 || x > 11171 || y > 11171) return 1;
+  const cho = near1(["ㄱㄲㅋ", "ㄷㄸㅌ", "ㅂㅃㅍ", "ㅅㅆ", "ㅈㅉㅊ", "ㅅㅈ", "ㅇㅎ", "ㄴㄹ", "ㅁㅂ"], CHO[x / 588 | 0], CHO[y / 588 | 0]);
+  const jung = near1(["ㅐㅔㅖㅒ", "ㅙㅚㅞ", "ㅏㅑㅘ", "ㅓㅕㅝ", "ㅗㅛ", "ㅜㅠ", "ㅡㅜ", "ㅓㅗ", "ㅢㅣㅡ", "ㅟㅣ", "ㅚㅔㅐ"], JUNG[(x % 588) / 28 | 0], JUNG[(y % 588) / 28 | 0]);
+  const p = JONG[x % 28], q = JONG[y % 28];
+  const jong = p === q ? 0 : !p || !q ? 1 : near1(["ㄱㄲㄳㅋㄷㅅㅆㅈㅊㅌㅎㅂㅍㅄ", "ㄴㅁㅇㄵㄶㄻ"], p, q);
+  return Math.min(1, [0, .2, .55][cho] + [0, .15, .45][jung] + [0, .18, .35][jong]);
+}
+// term이 text 안 어딘가에 얼마나 비슷하게 들어 있는지 (1이면 그대로 들어 있음)
+function soundsLike(term, text) {
+  let prev = new Array(text.length + 1).fill(0);
+  for (let i = 1; i <= term.length; i++) {
+    const row = [i];
+    for (let j = 1; j <= text.length; j++) row[j] = Math.min(prev[j - 1] + syllableGap(term[i - 1], text[j - 1]), prev[j] + 1, row[j - 1] + 1);
+    prev = row;
+  }
+  return 1 - Math.min(...prev) / term.length;
+}
 function parseVoice(raw) {
-  const out = { ids: [], missing: [], choose: [], kind: "", rule: null, near: [] };
+  const out = { ids: [], missing: [], choose: [], kind: "", rule: null, near: [], heard: "" };
   const pool = state.students.filter((s) => s.is_active && inYear(s)), D = "영공일이삼사오육륙칠팔구";
   const add = (found, label) => {
     if (!found.length) { if (!out.missing.includes(label)) out.missing.push(label); }
@@ -593,11 +617,12 @@ function parseVoice(raw) {
     rest = rest.split(name).join(" ");
   }
   // 4) 상점·벌점과 항목
+  rest = rest.replace(/(^|\s)(?:벌쩜|벌전|벌정|별점|발점|볼점|벌 점)(?=\s|$|을|이|줘|주)/g, "$1벌점").replace(/(^|\s)(?:상쩜|상전|상정|쌍점|삼점|상 점)(?=\s|$|을|이|줘|주)/g, "$1상점");
   const pen = /벌\s*점/.test(rest), rew = /상\s*점/.test(rest);
   if (pen !== rew) out.kind = pen ? "penalty" : "reward";
   const clean = (t) => t.replace(/[^0-9A-Za-z가-힣]/g, "");
-  const said = clean(rest.replace(/[상벌]\s*점/g, " ").replace(new RegExp(`(\\d+|[${D}십]+)\\s*점`, "g"), " ")
-    .replace(/부터|까지|학생|에게|한테|으로|입력|부여|기록|해\s*주세요|해\s*줘|주세요|줘요?|그리고/g, " "));
+  const talk = rest.replace(/[상벌]\s*점/g, " ").replace(new RegExp(`(\\d+|[${D}십]+)\\s*점`, "g"), " ")
+    .replace(/부터|까지|학생|에게|한테|으로|입력|부여|기록|해\s*주세요|해\s*줘|주세요|줘요?|그리고/g, " ").trim(), said = clean(talk);
   const pairs = (t) => t.length < 2 ? [t] : [...new Set([...t].slice(1).map((x, i) => t[i] + x))];
   if (said) {
     const a = pairs(said);
@@ -607,7 +632,18 @@ function parseVoice(raw) {
       return { r, s: name === said ? 2 : Math.max(p, q) * 0.7 + Math.min(p, q) * 0.3 };
     }).filter((x) => x.s >= 0.3).sort((x, y) => y.s - x.s);
     if (scored.length && scored[0].s >= 0.5 && (!scored[1] || scored[0].s - scored[1].s >= 0.12)) { out.rule = scored[0].r.id; out.kind = scored[0].r.kind; }
-    else out.near = scored.slice(0, 5).map((x) => x.r.id);
+    else {
+      // 글자가 맞지 않으면 발음이 비슷한 항목을 찾는다.
+      const words = talk.split(/\s+/).map(clean).filter((w) => w.length >= 2), cut = (v) => v >= 0.8 ? v : 0;
+      const alike = state.rules.filter((r) => r.is_active && (!out.kind || r.kind === out.kind)).map((r) => {
+        const name = clean(r.name), full = clean(r.category || "") + name;
+        const q = name.length >= 2 ? soundsLike(name, said) : 0;
+        const p = words.length ? words.reduce((n, w) => n + cut(soundsLike(w, full)), 0) / words.length : 0;
+        const hi = Math.max(p, cut(q)); return { r, s: hi ? hi * 0.7 + Math.min(p, Math.max(q, 0)) * 0.3 : 0 };
+      }).filter((x) => x.s >= 0.4).sort((x, y) => y.s - x.s);
+      if (alike.length && alike[0].s >= 0.56 && (!alike[1] || alike[0].s - alike[1].s >= 0.08)) { out.rule = alike[0].r.id; out.kind = alike[0].r.kind; out.heard = talk.replace(/\s+/g, " "); }
+      else out.near = [...new Set([...alike, ...scored].map((x) => x.r.id))].slice(0, 5);
+    }
   }
   return out;
 }
@@ -624,14 +660,14 @@ function voiceModal() {
       `<optgroup label="${kindLabel(k)}">${rules.filter((r) => r.kind === k).map((r) => optHtml(r.id, "", `${r.name} (${kindLabel(k)} ${r.points}점)`)).join("")}</optgroup>`).join("")}</select><div id="vNear"></div></div>
     <p class="hint">음성은 구글이나 애플 서버에서 글자로 바뀔 수 있습니다. 학생 이름 대신 학반번호로 말하세요.</p>
     <div class="actions v-actions"><button type="button" data-close>닫기</button><button type="button" id="vFill">메모·날짜도 입력</button><button type="button" id="vGrant" class="primary">상벌점 주기</button></div>`);
-  let ids = [], choose = [], missing = [], kind = "", near = [], rec = null;
+  let ids = [], choose = [], missing = [], kind = "", near = [], heard = "", guess = "", rec = null;
   const status = (t, bad) => { const e = $("#vStatus"); if (e) { e.textContent = t; e.classList.toggle("p", !!bad); } };
   const draw = () => {
     const chip = (s, attr, tail) => `<button type="button" class="chip" ${attr}="${esc(s.id)}">${s.grade}-${s.class_no}-${s.student_no} ${esc(s.name)}${tail}</button>`;
     $("#vStudents").innerHTML = ($("#vText").value.trim() ? `<strong>학생 ${ids.length}명</strong><div class="chips">${ids.map((i) => chip(studentById(i), "data-v-off", " ×")).join("") || '<span class="muted">학년, 반, 번호를 말해 주세요.</span>'}</div>` : "") +
       choose.map((c) => `<div class="notice demo">'${esc(c.label)}'에 맞는 학생이 여러 명입니다. 고르세요.<div class="chips">${c.ids.map((i) => chip(studentById(i), "data-v-on", state.year ? "" : ` (${studentById(i).school_year})`)).join("")}</div></div>`).join("") +
       (missing.length ? `<div class="notice error">명단에서 찾지 못했습니다: ${esc(missing.join(", "))}</div>` : "");
-    $("#vNear").innerHTML = near.length && !$("#vRule").value ? `<p class="hint">혹시 이 항목인가요?</p><div class="chips" style="margin-bottom:0">${near.map((i) => { const r = state.rules.find((x) => x.id === i); return `<button type="button" class="chip" data-v-rule="${esc(i)}">${esc(r.name)} (${kindLabel(r.kind)} ${r.points}점)</button>`; }).join("")}</div>` : "";
+    $("#vNear").innerHTML = near.length && !$("#vRule").value ? `<p class="hint">혹시 이 항목인가요?</p><div class="chips" style="margin-bottom:0">${near.map((i) => { const r = state.rules.find((x) => x.id === i); return `<button type="button" class="chip" data-v-rule="${esc(i)}">${esc(r.name)} (${kindLabel(r.kind)} ${r.points}점)</button>`; }).join("")}</div>` : heard && guess && $("#vRule").value === guess ? `<p class="guess">'${esc(heard)}'(으)로 들려 발음이 비슷한 항목으로 연결했습니다. 맞는지 확인하세요.</p>` : "";
     const rule = state.rules.find((r) => r.id === $("#vRule").value), b = $("#vGrant");
     b.disabled = !ids.length || !rule || choose.length > 0 || missing.length > 0; $("#vFill").disabled = !ids.length;
     b.className = "primary" + (rule ? " is-" + rule.kind : "");
@@ -640,7 +676,7 @@ function voiceModal() {
     $$("[data-v-on]").forEach((x) => x.onclick = () => { if (!ids.includes(x.dataset.vOn)) ids.push(x.dataset.vOn); choose = choose.filter((c) => !c.ids.includes(x.dataset.vOn)); draw(); });
     $$("[data-v-rule]").forEach((x) => x.onclick = () => { $("#vRule").value = x.dataset.vRule; draw(); });
   };
-  const read = () => { const v = parseVoice($("#vText").value); ({ ids, choose, missing, kind, near } = v); $("#vRule").value = v.rule || ""; draw(); return v; };
+  const read = () => { const v = parseVoice($("#vText").value); ({ ids, choose, missing, kind, near, heard } = v); guess = v.rule || ""; $("#vRule").value = guess; draw(); return v; };
   const listening = (on) => { const m = $("#vMic"); if (!m) return; m.classList.toggle("on", on); m.setAttribute("aria-label", on ? "듣기 멈추기" : "말하기 시작"); };
   const KEYBOARD = "아래 칸을 누르고 키보드의 마이크로 말해 보세요.";
   const start = () => {
@@ -654,7 +690,7 @@ function voiceModal() {
       let best = (head + " " + last[0].transcript).trim(); heard = true;
       if (last.isFinal) { // 후보 가운데 명단·기준표와 가장 잘 맞는 문장을 고른다.
         try { localStorage.setItem(KEY, "1"); } catch (_) {}
-        const score = (t) => { const v = parseVoice(t); return (v.ids.length ? 2 : 0) + (v.rule ? 2 : v.near.length ? 1 : 0) - v.missing.length * 2 - v.choose.length * 0.5; };
+        const score = (t) => { const v = parseVoice(t); return (v.ids.length ? 2 : 0) + (v.rule ? (v.heard ? 1.5 : 2) : v.near.length ? 1 : 0) - v.missing.length * 2 - v.choose.length * 0.5; };
         let top = score(best);
         for (const alt of [...last].slice(1)) { const t = (head + " " + alt.transcript).trim(), s = score(t); if (s > top) { top = s; best = t; } }
       }
