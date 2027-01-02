@@ -222,3 +222,6 @@ details.card summary{font-weight:700;font-size:16px;cursor:pointer} details.card
 .grant.ro{grid-template-columns:1fr} .grant.ro .panel,.grant.ro #btnVoice,.grant.ro #btnAddStudent{display:none}
 #lkYear[readonly]{background:var(--fill)}
 #lkPause{padding:36px 22px}
+.sorts{display:flex;gap:4px} .sorts button[aria-pressed=true]{background:#2a3038;color:#fff}
+.rank-filters{margin-bottom:8px} .rank td.n,.rank th.n{text-align:right} .rank td:first-child,.rank th:first-child{width:44px;padding-right:12px} .rank td.on{font-weight:800} .rank .link{padding:0;min-height:26px}
+@media(max-width:760px){.sorts{width:100%} .sorts button{flex:1;min-height:42px}}

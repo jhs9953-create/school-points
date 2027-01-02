@@ -104,7 +104,8 @@ const state = {
   selected: new Set(), grantKind: "reward",
   draft: { reward: "", penalty: "", date: "", memo: "" },
   filter: { grade: "", classNo: "", q: "", activeOnly: true },
-  recFilter: { kind: "", from: "", to: "", q: "" }, recLimit: 100,
+  recFilter: { kind: "", from: "", to: "", q: "", sort: "" }, recLimit: 100,
+  rank: { sort: "reward", grade: "", classNo: "", limit: 10 },
   importRows: [], issuedCodes: []
 };
 const isAdmin = () => !!(state.profile && state.profile.role === "admin");
@@ -244,7 +245,7 @@ function syncYear() {
 }
 $("#globalYear").addEventListener("change", (e) => {
   state.year = Number(e.target.value);
-  state.selected.clear(); state.filter.grade = ""; state.filter.classNo = ""; renderAll();
+  state.selected.clear(); state.filter.grade = ""; state.filter.classNo = ""; Object.assign(state.rank, { grade: "", classNo: "", limit: 10 }); renderAll();
 });
 function pauseCard() {
   return `<div class="card narrow center"><h2>${schoolYear()}학년도를 준비하고 있습니다</h2>
@@ -345,7 +346,7 @@ function renderDashboard() {
       <div><div class="sum-label">모범</div><div class="sum-val r">${exemplary.length}<small>명</small></div></div>
     </div></div>
     <div class="two">
-      <div><div class="card"><div class="card-head"><h2>반별 누계</h2><span class="muted">재학생 ${active.length}명</span></div>
+      <div><div class="card" id="rankCard"></div><div class="card"><div class="card-head"><h2>반별 누계</h2><span class="muted">재학생 ${active.length}명</span></div>
         ${bars ? `<div class="div-head"><span></span><span>벌점</span><span>상점</span></div>${bars}` : `<p class="empty">학생 명단이 없습니다.${isAdmin() ? " 관리 탭에서 명단을 등록하세요." : ""}</p>`}</div>
         <div class="card"><div class="card-head"><h2>최근 부여</h2><button type="button" class="small" id="goRecords">전체 내역 보기</button></div>
         ${recent ? `<ul class="log lite">${recent}</ul>` : '<p class="empty">아직 기록이 없습니다. 부여 탭에서 첫 상벌점을 기록하세요.</p>'}</div></div>
@@ -355,6 +356,34 @@ function renderDashboard() {
     </div>`;
   $("#goRecords").addEventListener("click", () => switchTab("records"));
   bindHistory("#tab-dashboard");
+  drawRank(active, totals);
+}
+const SORTS = { reward: "상점", penalty: "벌점", net: "합계" };
+function drawRank(active, totals) {
+  const k = state.rank, val = (s) => { const t = totals.get(s.id); return k.sort === "net" ? t.reward - t.penalty : t[k.sort]; };
+  const grades = [...new Set(active.map((s) => s.grade))].sort((a, b) => a - b);
+  const classes = [...new Set(active.filter((s) => s.grade === Number(k.grade)).map((s) => s.class_no))].sort((a, b) => a - b);
+  // 점수가 같으면 학년·반·번호순으로 놓고 같은 순위를 준다. 상점순·벌점순에서는 0점 학생을 뺀다.
+  const list = active.filter((s) => (!k.grade || s.grade === Number(k.grade)) && (!k.classNo || s.class_no === Number(k.classNo)) && (k.sort === "net" || val(s) > 0))
+    .sort((a, b) => val(b) - val(a) || bySeat(a, b));
+  let rank = 0;
+  const rows = list.slice(0, k.limit).map((s, i) => { const t = totals.get(s.id); if (!i || val(s) !== val(list[i - 1])) rank = i + 1;
+    const c = (key, cls, v) => `<td class="n ${cls} ${k.sort === key ? "on" : ""}">${v}</td>`;
+    return `<tr><td class="n">${rank}</td><td><button type="button" class="link" data-rank-student="${esc(s.id)}">${esc(s.name)}</button><div class="muted">${esc(classLabel(s))}</div></td>
+      ${c("reward", "r", t.reward)}${c("penalty", "p", t.penalty)}${c("net", "", net(t.reward - t.penalty))}</tr>`; }).join("");
+  $("#rankCard").innerHTML = `<div class="card-head"><h2>학생별 점수 <span class="muted num">${list.length}명</span></h2>
+      <div class="sorts" role="group" aria-label="정렬 기준">${Object.entries(SORTS).map(([v, l]) => `<button type="button" class="small" data-rank-sort="${v}" aria-pressed="${k.sort === v}">${l}순</button>`).join("")}</div></div>
+    <div class="filters rank-filters"><div><label for="kGrade">학년</label><select id="kGrade">${optHtml("", k.grade, "전체")}${grades.map((g) => optHtml(g, k.grade, g + "학년")).join("")}</select></div>
+      <div><label for="kClass">반</label><select id="kClass" ${k.grade ? "" : "disabled"}>${optHtml("", k.classNo, "전체")}${classes.map((c) => optHtml(c, k.classNo, c + "반")).join("")}</select></div></div>
+    ${rows ? `<table class="rank"><thead><tr><th class="n">순위</th><th>학생</th><th class="n">상점</th><th class="n">벌점</th><th class="n">합계</th></tr></thead><tbody>${rows}</tbody></table>`
+      : `<p class="empty">${k.sort === "net" ? "조건에 맞는 학생이 없습니다." : `${SORTS[k.sort]}을 받은 학생이 없습니다.`}</p>`}
+    ${list.length > k.limit ? `<button type="button" class="more" id="moreRank">더 보기 (${k.limit}/${list.length})</button>` : ""}`;
+  const redraw = (sel) => { drawRank(active, totals); const e = $(sel); if (e) e.focus({ preventScroll: true }); };
+  $$("[data-rank-sort]").forEach((b) => b.onclick = () => { k.sort = b.dataset.rankSort; k.limit = 10; redraw(`[data-rank-sort=${k.sort}]`); });
+  $("#kGrade").onchange = (e) => { k.grade = e.target.value; k.classNo = ""; k.limit = 10; redraw("#kGrade"); };
+  $("#kClass").onchange = (e) => { k.classNo = e.target.value; k.limit = 10; redraw("#kClass"); };
+  $$("[data-rank-student]").forEach((b) => b.onclick = () => studentHistoryModal(b.dataset.rankStudent));
+  if ($("#moreRank")) $("#moreRank").onclick = () => { k.limit += 20; redraw("#moreRank"); };
 }
 const bindHistory = (root) => $$(root + " [data-student-history]").forEach((b) =>
   b.addEventListener("click", (e) => { e.stopPropagation(); studentHistoryModal(b.dataset.studentHistory); }));
@@ -378,11 +407,11 @@ function filteredStudents() {
     (!f.activeOnly || s.is_active) &&
     (!f.q || s.name.includes(f.q) || String(s.student_no) === f.q || studentCodeMatch(s, f.q))).sort(bySeat);
 }
-function recordLi(r, withBtns, hideStudent) {
+function recordLi(r, withBtns, hideStudent, totals) {
   const s = studentById(r.student_id), off = !!r.cancelled_at;
   const can = withBtns && !off && canWrite(s) && (isAdmin() || r.teacher_id === state.profile.id);
   return `<li>${stamp(r.kind, r.points_snapshot, off)}
-    <div>${hideStudent ? `<strong class="num">${esc(r.record_date)}</strong>` : `<strong class="${off ? "cut" : ""}">${s ? esc(s.name) : "(명단에 없는 학생)"}</strong><small>${s ? esc(classLabel(s)) + (state.year ? "" : ` (${s.school_year})`) : ""}</small>`}</div>
+    <div>${hideStudent ? `<strong class="num">${esc(r.record_date)}</strong>` : `<strong class="${off ? "cut" : ""}">${s ? esc(s.name) : "(명단에 없는 학생)"}</strong><small>${s ? esc(classLabel(s)) + (state.year ? "" : ` (${s.school_year})`) : ""}</small>${s && totals ? `<small class="num">누계 <span class="r">상점 ${totals.get(s.id).reward}</span>, <span class="p">벌점 ${totals.get(s.id).penalty}</span></small>` : ""}`}</div>
     <div><span class="${off ? "cut" : ""}">${esc(r.rule_name_snapshot)}</span><small>${esc(r.category_snapshot || kindLabel(r.kind))}</small>
       ${r.memo ? `<small>메모: ${esc(r.memo)}</small>` : ""}${off ? `<small class="p">취소됨: ${esc(r.cancel_reason || "")}</small>` : ""}</div>
     <div>${hideStudent ? "" : `<span class="num">${esc(r.record_date)}</span>`}<small>${esc(r.teacher_name_snapshot || r.teacher_email_snapshot || "")}, ${fmtDateTime(r.created_at)} 입력${r.edited_at ? `, ${fmtDateTime(r.edited_at)} 수정` : ""}</small></div>
@@ -756,9 +785,15 @@ document.addEventListener("visibilitychange", () => { if (document.hidden && sto
 /* ================= 내역 ================= */
 function filteredRecords() {
   const f = state.recFilter;
-  return state.records.filter((r) => { const s = studentById(r.student_id);
+  const list = state.records.filter((r) => { const s = studentById(r.student_id);
     return (!state.year || (s && inYear(s))) && (!f.kind || r.kind === f.kind) && (!f.from || r.record_date >= f.from) && (!f.to || r.record_date <= f.to) &&
       (!f.q || (s && (s.name.includes(f.q) || studentCodeMatch(s, f.q))) || r.rule_name_snapshot.includes(f.q)); });
+  if (!f.sort) return list;
+  // 현재 누계가 많은 학생부터, 같은 학생의 기록끼리 모아 최근 순으로 보여 준다.
+  const totals = totalsMap(), val = (s) => { const t = s && totals.get(s.id); return t ? (f.sort === "net" ? t.reward - t.penalty : t[f.sort]) : -Infinity; };
+  const order = new Map([...new Set(list.map((r) => r.student_id))].map((id) => [id, studentById(id)])
+    .sort(([, a], [, b]) => a && b ? val(b) - val(a) || bySeat(a, b) : a ? -1 : b ? 1 : 0).map(([id], i) => [id, i]));
+  return list.map((r, i) => [r, i]).sort(([a, i], [b, j]) => order.get(a.student_id) - order.get(b.student_id) || i - j).map(([r]) => r);
 }
 function renderRecords() {
   const f = state.recFilter;
@@ -768,19 +803,20 @@ function renderRecords() {
       <div><label for="rKind">구분</label><select id="rKind">${optHtml("", f.kind, "전체")}${optHtml("reward", f.kind, "상점")}${optHtml("penalty", f.kind, "벌점")}</select></div>
       <div><label for="rFrom">시작일</label><input id="rFrom" type="date" value="${esc(f.from)}"></div>
       <div><label for="rTo">종료일</label><input id="rTo" type="date" value="${esc(f.to)}"></div>
+      <div><label for="rSort">정렬</label><select id="rSort">${optHtml("", f.sort, "최근 날짜순")}${Object.entries(SORTS).map(([v, l]) => optHtml(v, f.sort, `학생 ${l}순`)).join("")}</select></div>
       <div class="grow"><label for="rQ">학생·항목 검색</label><input id="rQ" type="search" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="search" value="${esc(f.q)}"></div></div>
     <p class="hint" style="margin-bottom:10px">취소한 기록도 삭제되지 않고 사유와 함께 남습니다.</p>
     <div id="recList"></div></div>`;
   const bind = (id, key) => $(id).addEventListener("change", (e) => { f[key] = e.target.value; state.recLimit = 100; renderRecords(); });
-  bind("#rKind", "kind"); bind("#rFrom", "from"); bind("#rTo", "to");
+  bind("#rKind", "kind"); bind("#rFrom", "from"); bind("#rTo", "to"); bind("#rSort", "sort");
   bindSearchInput("#rQ", (v) => { f.q = v; state.recLimit = 100; }, drawRecords);
   if ($("#btnExportRecords")) $("#btnExportRecords").addEventListener("click", exportRecordsCsv);
   drawRecords();
 }
 function drawRecords() {
-  const list = filteredRecords(), shown = list.slice(0, state.recLimit);
+  const list = filteredRecords(), shown = list.slice(0, state.recLimit), totals = state.recFilter.sort ? totalsMap() : null;
   $("#recCount").textContent = `${list.length}건`;
-  $("#recList").innerHTML = `${shown.length ? `<ul class="log">${shown.map((r) => recordLi(r, true)).join("")}</ul>` : '<p class="empty">조건에 맞는 내역이 없습니다.</p>'}
+  $("#recList").innerHTML = `${shown.length ? `<ul class="log">${shown.map((r) => recordLi(r, true, false, totals)).join("")}</ul>` : '<p class="empty">조건에 맞는 내역이 없습니다.</p>'}
     ${list.length > shown.length ? `<button type="button" class="more" id="moreRec">100건 더 보기 (${shown.length}/${list.length})</button>` : ""}`;
   if ($("#moreRec")) $("#moreRec").onclick = () => { const y = scrollY; state.recLimit += 100; drawRecords(); scrollTo(0, y); };
   $$("[data-cancel]").forEach((b) => b.addEventListener("click", () => cancelModal(b.dataset.cancel)));
@@ -1202,7 +1238,8 @@ $("#authForm").addEventListener("submit", async (ev) => {
 function wipe() {
   Object.assign(state, { profile: null, students: [], rules: [], records: [], teachers: [], issuedCodes: [], importRows: [], year: null, tab: "grant",
     draft: { reward: "", penalty: "", date: "", memo: "" } });
-  Object.assign(state.filter, { grade: "", classNo: "", q: "", activeOnly: true }); Object.assign(state.recFilter, { kind: "", from: "", to: "", q: "" });
+  Object.assign(state.filter, { grade: "", classNo: "", q: "", activeOnly: true }); Object.assign(state.recFilter, { kind: "", from: "", to: "", q: "", sort: "" });
+  Object.assign(state.rank, { sort: "reward", grade: "", classNo: "", limit: 10 });
   state.selected.clear(); reindex();
   for (const t of Object.keys(TABS)) $("#tab-" + t).innerHTML = "";
   if (askDone) askDone(false);
