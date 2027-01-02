@@ -7,7 +7,9 @@ const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) =>
 const pad2 = (n) => String(n).padStart(2, "0");
 const todayStr = () => { const d = new Date(); return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`; };
 // 학년도는 3월에 시작한다. 1·2월은 전년도 학년도다.
-const schoolYear = () => { const d = new Date(); return d.getMonth() < 2 ? d.getFullYear() - 1 : d.getFullYear(); };
+// 서버와 같은 날 바뀌도록 기기 시간대와 상관없이 한국 시간으로 계산한다.
+const kst = () => new Date(Date.now() + 9 * 3600 * 1000);
+const schoolYear = () => { const d = kst(); return d.getUTCMonth() < 2 ? d.getUTCFullYear() - 1 : d.getUTCFullYear(); };
 function fmtDateTime(iso) {
   if (!iso) return "";
   const d = new Date(iso);
@@ -224,17 +226,31 @@ function stageOf(t) {
   if (t.reward - t.penalty >= st.exemplary_total) return { label: "모범", cls: "reward" };
   return { label: "일반", cls: "" };
 }
+/* 학년도 전환: 3월 1일부터 새 학년도 명단이 들어올 때까지 멈춘다(activeYear = null).
+   점수는 학년도별 학생에게 붙으므로 새 명단은 0점에서 시작하고, 지난 학년도는 관리자만 읽을 수 있다. */
+function activeYear() {
+  const cur = schoolYear(), years = state.students.filter((s) => s.is_active && s.school_year >= cur).map((s) => s.school_year);
+  return years.length ? Math.min(...years) : null;
+}
+const paused = () => activeYear() === null;
+const canWrite = (s) => !!s && s.school_year === activeYear();
+let seenYear;
 function syncYear() {
-  const years = [...new Set(state.students.map((s) => s.school_year))].sort((a, b) => b - a);
-  if (state.year === null || (state.year && !years.includes(Number(state.year))))
-    state.year = years.includes(schoolYear()) ? schoolYear() : (years[0] || "");
-  $("#globalYear").innerHTML = years.map((y) => `<option value="${y}" ${Number(state.year) === y ? "selected" : ""}>${y}</option>`).join("") +
-    `<option value="" ${state.year ? "" : "selected"}>전체</option>`;
+  const active = activeYear(), home = active || schoolYear();
+  if (seenYear !== active) { seenYear = active; state.year = null; state.selected.clear(); }
+  const years = [...new Set([home, ...(isAdmin() ? state.students.map((s) => s.school_year) : [])])].sort((a, b) => b - a);
+  if (!years.includes(Number(state.year))) state.year = home;
+  $("#globalYear").innerHTML = years.map((y) => `<option value="${y}" ${Number(state.year) === y ? "selected" : ""}>${y}${y < home ? " (지난 기록)" : y > home ? " (준비 중)" : ""}</option>`).join("");
 }
 $("#globalYear").addEventListener("change", (e) => {
-  state.year = e.target.value ? Number(e.target.value) : "";
+  state.year = Number(e.target.value);
   state.selected.clear(); state.filter.grade = ""; state.filter.classNo = ""; renderAll();
 });
+function pauseCard() {
+  return `<div class="card narrow center"><h2>${schoolYear()}학년도를 준비하고 있습니다</h2>
+    <p class="muted" style="margin-top:8px">새 학생 명단이 등록될 때까지 상벌점 부여와 조회를 멈춥니다. 명단이 등록되면 모든 학생이 0점에서 시작합니다.</p>
+    ${isAdmin() ? '<button type="button" id="goRoster" class="primary">새 학생 명단 등록하기</button><p class="hint">지난 기록은 위의 학년도 칸에서 골라 볼 수 있습니다.</p>' : '<button type="button" id="pauseRetry" class="primary">다시 확인</button>'}</div>`;
+}
 
 /* ================= 화면 전환 ================= */
 const VIEWS = ["authView", "pendingView", "lookupView", "appView"];
@@ -242,6 +258,7 @@ let view = "";
 function showView(name) {
   if (view === "lookupView" && name !== "lookupView") clearLookup();
   view = name;
+  if (name === "lookupView") refreshLookupYear().catch((e) => console.error(e));
   for (const v of VIEWS) $("#" + v).classList.toggle("hidden", v !== name);
   $("#btnLogout").classList.toggle("hidden", DEMO || !state.profile);
   $("#btnGoLookup").classList.toggle("hidden", name === "lookupView");
@@ -261,7 +278,12 @@ function renderAll() {
   }
   $$("#mainTabs .tab").forEach((b) => { const on = b.dataset.tab === state.tab;
     b.classList.toggle("active", on); on ? b.setAttribute("aria-current", "page") : b.removeAttribute("aria-current"); });
-  renderHeader(); TABS[state.tab]();
+  renderHeader();
+  if (paused() && state.year === schoolYear() && ["dashboard", "grant", "records"].includes(state.tab)) {
+    $("#tab-" + state.tab).innerHTML = pauseCard();
+    if ($("#goRoster")) $("#goRoster").onclick = () => { switchTab("admin"); $("#rosterCard").scrollIntoView(); };
+    if ($("#pauseRetry")) $("#pauseRetry").onclick = afterLogin;
+  } else TABS[state.tab]();
 }
 function renderHeader() {
   const badge = $("#modeBadge");
@@ -358,7 +380,7 @@ function filteredStudents() {
 }
 function recordLi(r, withBtns, hideStudent) {
   const s = studentById(r.student_id), off = !!r.cancelled_at;
-  const can = withBtns && !off && (isAdmin() || r.teacher_id === state.profile.id);
+  const can = withBtns && !off && canWrite(s) && (isAdmin() || r.teacher_id === state.profile.id);
   return `<li>${stamp(r.kind, r.points_snapshot, off)}
     <div>${hideStudent ? `<strong class="num">${esc(r.record_date)}</strong>` : `<strong class="${off ? "cut" : ""}">${s ? esc(s.name) : "(명단에 없는 학생)"}</strong><small>${s ? esc(classLabel(s)) + (state.year ? "" : ` (${s.school_year})`) : ""}</small>`}</div>
     <div><span class="${off ? "cut" : ""}">${esc(r.rule_name_snapshot)}</span><small>${esc(r.category_snapshot || kindLabel(r.kind))}</small>
@@ -385,7 +407,8 @@ const ruleSort = (a, b) => a.sort_order - b.sort_order || a.name.localeCompare(b
 
 function renderGrant() {
   const f = state.filter, totals = totalsMap(), d = state.draft, k = state.grantKind;
-  for (const id of [...state.selected]) { const s = studentById(id); if (!s || !s.is_active) state.selected.delete(id); }
+  const ro = state.year !== activeYear();
+  for (const id of [...state.selected]) { const s = studentById(id); if (!s || !s.is_active || !canWrite(s)) state.selected.delete(id); }
   const pool = state.students.filter(inYear);
   const grades = [...new Set(pool.map((s) => s.grade))].sort((a, b) => a - b);
   const classes = [...new Set(pool.filter((s) => !f.grade || s.grade === Number(f.grade)).map((s) => s.class_no))].sort((a, b) => a - b);
@@ -393,7 +416,8 @@ function renderGrant() {
   const rules = state.rules.filter((r) => r.is_active && r.kind === k).sort(ruleSort);
   if (!rules.some((r) => r.id === d[k])) d[k] = "";
   const cats = [...new Set(rules.map((r) => r.category || "기타"))];
-  $("#tab-grant").innerHTML = `<div class="grant">
+  const roNote = `<div class="notice demo">${state.year < (activeYear() || schoolYear()) ? `${state.year}학년도는 지난 기록이라 볼 수만 있습니다.` : `${state.year}학년도는 아직 시작하지 않았습니다. 3월 1일부터 상벌점을 줄 수 있습니다.`}</div>`;
+  $("#tab-grant").innerHTML = `${ro ? roNote : ""}<div class="grant ${ro ? "ro" : ""}">
     <div class="card"><div class="card-head"><h2>학생 선택</h2><div class="head-btns">${isAdmin() ? '<button type="button" id="btnAddStudent" class="small">학생 추가</button>' : ""}<button type="button" id="btnVoice" class="small soft"><svg class="ico" viewBox="0 0 24 24"><path d="M12 3a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3zM6 11a6 6 0 0 0 12 0M12 17v4"/></svg>말로 입력</button></div></div>
       <div class="filters">
         <div><label for="fGrade">학년</label><select id="fGrade">${optHtml("", f.grade, "전체")}${grades.map((g) => optHtml(g, f.grade, g + "학년")).join("")}</select></div>
@@ -441,10 +465,10 @@ function renderGrant() {
     $("#checkAll").checked = selectable.every((s) => state.selected.has(s.id)); paint();
   };
   const drawList = () => {
-    const list = filteredStudents(); selectable = list.filter((s) => s.is_active);
+    const list = filteredStudents(); selectable = ro ? [] : list.filter((s) => s.is_active);
     const rows = list.map((s) => { const t = totals.get(s.id), stage = stageOf(t), on = state.selected.has(s.id);
       return `<tr data-row="${esc(s.id)}" class="${on ? "sel" : ""} ${s.is_active ? "" : "off-row"}">
-        <td><input type="checkbox" data-id="${esc(s.id)}" aria-label="${esc(studentLabel(s))} 선택" ${on ? "checked" : ""} ${s.is_active ? "" : "disabled"}></td>
+        <td><input type="checkbox" data-id="${esc(s.id)}" aria-label="${esc(studentLabel(s))} 선택" ${on ? "checked" : ""} ${s.is_active && !ro ? "" : "disabled"}></td>
         <td>${state.year ? "" : s.school_year + " "}${s.grade}-${s.class_no}-${s.student_no}</td>
         <td><button type="button" class="link" data-student-history="${esc(s.id)}" title="받은 상벌점 보기">${esc(s.name)}</button>${s.is_active ? "" : ' <span class="pill">비재학</span>'}</td>
         <td class="n r hide-s">${t.reward}</td><td class="n p hide-s">${t.penalty}</td><td class="n"><strong>${net(t.reward - t.penalty)}</strong></td>
@@ -487,9 +511,11 @@ async function doGrant() {
 // 확인 창을 거쳐 실제로 기록한다. 기록했으면 true.
 async function grantTo(list, rule, date, memo, btn) {
   if (busy) return false;
-  const sel = list.map(studentById).filter((s) => s && s.is_active).sort(bySeat), ids = sel.map((s) => s.id);
+  const sel = list.map(studentById).filter((s) => s && s.is_active && canWrite(s)).sort(bySeat), ids = sel.map((s) => s.id);
+  if (ids.length < list.length) { renderAll(); toast("학년도가 바뀌었거나 재학 중이 아닌 학생이 있습니다. 학생을 다시 선택하세요.", "error"); return false; }
   if (!ids.length) { toast("학생을 먼저 선택하세요."); return false; }
   if (date > todayStr()) { toast("오늘 이후 날짜로는 기록할 수 없습니다."); return false; }
+  if (date < `${schoolYear()}-03-01`) { toast(`${schoolYear()}학년도는 3월 1일부터입니다. 날짜를 확인하세요.`, "error"); return false; }
   const dup = sel.filter((s) => state.records.some((r) => !r.cancelled_at && r.student_id === s.id && r.rule_id === rule.id && r.record_date === date));
   const names = (a) => a.slice(0, 8).map((s) => s.name).join(", ") + (a.length > 8 ? ` 외 ${a.length - 8}명` : "");
   const label = kindLabel(rule.kind);
@@ -524,6 +550,8 @@ function studentModal(s) {
     const p = { school_year: Number($("#mYear").value), grade: Number($("#mGrade").value), class_no: Number($("#mClass").value),
       student_no: Number($("#mNo").value), name: $("#mName").value.trim(), is_active: $("#mActive").checked };
     if (!validSeat(p)) return toast("학년도·학년·반·번호는 숫자로, 이름은 빠짐없이 입력하세요.");
+    if (p.school_year < schoolYear() && !(s && s.school_year === p.school_year)) return toast(`지금은 ${schoolYear()}학년도입니다. 지난 학년도에는 학생을 넣을 수 없습니다.`, "error");
+    if (s && s.school_year !== p.school_year) return toast("학년도는 바꿀 수 없습니다. 새 학년도 명단에 학생을 추가하세요.", "error");
     const r = await act("학생 저장", e.target, async () => {
       if (!DEMO) return rpc("admin_upsert_student", { p_id: s ? s.id : null, p_school_year: p.school_year, p_grade: p.grade, p_class_no: p.class_no,
         p_student_no: p.student_no, p_name: p.name, p_is_active: p.is_active });
@@ -903,7 +931,12 @@ function renderAdmin() {
   const lockedNow = (s) => s.locked_until && new Date(s.locked_until) > new Date();
   const locked = state.students.filter((s) => inYear(s) && (lockedNow(s) || s.failed_attempts > 0)).sort(bySeat);
 
-  $("#tab-admin").innerHTML = `<div class="two" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr))"><div>
+  const cur = schoolYear(), cnt = (y) => state.students.filter((s) => s.is_active && s.school_year === y).length, act = activeYear();
+  const yearCard = `<div class="card"><h2>학년도</h2><p style="margin-top:6px">${act === null ? `<span class="pill warn">중지됨</span> ${cur}학년도 명단이 없습니다. 아래에서 명단을 등록하면 바로 다시 열립니다.`
+      : act === cur ? `<span class="pill reward">운영 중</span> ${cur}학년도, 재학생 ${cnt(cur)}명`
+      : `<span class="pill penalty">확인 필요</span> 지금은 ${cur}학년도인데 학생 명단이 ${act}학년도로 등록돼 있습니다. 이대로 두면 ${act}년 3월 1일에 멈추지 않고 점수도 이어집니다.`}</p>
+    <p class="hint">${act === cur ? (cnt(cur + 1) ? `${cur + 1}학년도 명단 ${cnt(cur + 1)}명이 미리 등록돼 있어 ${cur + 1}년 3월 1일에 자동으로 바뀝니다.` : `${cur + 1}년 3월 1일에 자동으로 멈추고, ${cur + 1}학년도 명단을 등록하면 0점부터 다시 시작합니다. 명단은 미리 넣어 둘 수 있습니다.`) : "새 학년도에는 조회 코드도 새로 발급해야 합니다."}</p></div>`;
+  $("#tab-admin").innerHTML = yearCard + `<div class="two" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr))"><div>
     <div class="card"><h2>교사 승인</h2><p class="hint">학교 교직원의 이메일이 맞는지 확인하고 승인하세요. 이름은 가입자가 직접 적은 값입니다.</p>
       <div class="table-wrap"><table><tbody>${teachers || '<tr><td class="empty">가입한 교사가 없습니다.</td></tr>'}</tbody></table></div></div>
     <div class="card"><h2>단계 기준</h2><div class="cols c3" style="margin-top:12px">
@@ -913,11 +946,11 @@ function renderAdmin() {
       <button type="button" id="btnSaveSettings" class="primary">기준 저장</button></div></div><div>
     <div class="card"><h2>학생·학부모 조회 코드</h2>
       <p class="hint" style="margin-bottom:14px">코드는 발급 직후 한 번만 볼 수 있습니다. 다시 발급하면 기존 코드는 바로 쓸 수 없게 됩니다. 나눠 준 뒤에는 CSV 파일을 지우세요.</p>
-      <div class="filters"><button type="button" id="btnIssueSelected" ${state.selected.size ? "" : "disabled"}>선택한 ${state.selected.size}명 발급</button><button type="button" id="btnIssueAll">${esc(yearTag())} 재학생 전체 발급</button></div>
+      <div class="filters"><button type="button" id="btnIssueSelected" ${state.selected.size ? "" : "disabled"}>선택한 ${state.selected.size}명 발급</button><button type="button" id="btnIssueAll" ${state.year < cur ? "disabled" : ""}>${esc(yearTag())} 재학생 전체 발급</button></div>
       ${codes.length ? `<div class="notice demo" style="margin:14px 0 0">아직 내려받지 않은 코드 ${codes.length}개가 있습니다. 화면을 닫으면 다시 볼 수 없습니다.</div><div class="actions" style="justify-content:flex-start;margin-top:10px"><button type="button" id="btnShowCodes">코드 보기</button><button type="button" id="btnDownloadCodes" class="primary">CSV 내려받기</button></div>` : ""}
       <h3 style="margin:22px 0 4px">조회 실패·잠금</h3>
       ${locked.length ? `<ul class="watch">${locked.map((s) => `<li><div>${esc(studentLabel(s))}<small>${Number(s.failed_attempts)}번 실패${lockedNow(s) ? ", 지금 잠겨 있음" : ""}</small></div><button type="button" class="small" data-unlock="${esc(s.id)}">초기화</button></li>`).join("")}</ul>` : '<p class="muted">실패 기록이 있는 학생이 없습니다. 10번 틀리면 10분 동안 잠깁니다.</p>'}</div>
-    <div class="card"><h2>학생 명단 가져오기</h2><p class="hint" style="margin-bottom:12px">열 순서: 학년도, 학년, 반, 번호, 이름, 재학여부(Y/N). 같은 자리의 학생이 있으면 이름과 재학여부를 바꿉니다. 주민등록번호와 전화번호는 넣지 마세요.</p>
+    <div class="card" id="rosterCard"><h2>학생 명단 가져오기</h2><p class="hint" style="margin-bottom:12px">열 순서: 학년도, 학년, 반, 번호, 이름, 재학여부(Y/N). 같은 자리의 학생이 있으면 이름과 재학여부를 바꿉니다. 주민등록번호와 전화번호는 넣지 마세요.</p>
       <div class="field"><label for="csvFile">CSV 파일</label><input type="file" id="csvFile" accept=".csv,text/csv"></div>
       ${rowsIn.length ? `<div class="table-wrap"><table><thead><tr><th>학년도</th><th>학년-반-번호</th><th>이름</th><th>재학</th></tr></thead><tbody>${rowsIn.slice(0, 10).map((r) => `<tr><td>${r.school_year}</td><td>${r.grade}-${r.class_no}-${r.student_no}</td><td>${esc(r.name)}</td><td>${r.is_active ? "Y" : "N"}</td></tr>`).join("")}</tbody></table></div><p class="hint">${rowsIn.length}명 중 앞 ${Math.min(10, rowsIn.length)}명입니다.</p>` : ""}
       <div class="filters" style="margin-top:12px">${rowsIn.length ? `<button type="button" id="btnImport" class="primary">${rowsIn.length}명 등록</button>` : ""}<button type="button" id="btnSample">양식 내려받기</button><button type="button" id="btnExportTotals">학생 누계 내려받기</button></div></div>
@@ -928,7 +961,7 @@ function renderAdmin() {
     if (r.ok) { renderAll(); toast("실패 기록을 초기화했습니다."); } }));
   $("#csvFile").addEventListener("change", onCsvFile);
   if ($("#btnImport")) $("#btnImport").addEventListener("click", doImport);
-  $("#btnSample").addEventListener("click", () => downloadCsv("학생명단_양식.csv", [["학년도","학년","반","번호","이름","재학여부"], [schoolYear(), 1, 1, 1, "홍길동", "Y"]]));
+  $("#btnSample").addEventListener("click", () => downloadCsv("학생명단_양식.csv", [["학년도","학년","반","번호","이름","재학여부"], [paused() || kst().getUTCMonth() !== 1 ? schoolYear() : schoolYear() + 1, 1, 1, 1, "홍길동", "Y"]]));
   $("#btnExportTotals").addEventListener("click", exportTotalsCsv);
   $("#btnIssueSelected").addEventListener("click", issueSelected);
   $("#btnIssueAll").addEventListener("click", () => confirmIssue(state.students.filter((s) => s.is_active && inYear(s)).map((s) => s.id), `${yearTag()} 재학생 전체`));
@@ -1011,6 +1044,8 @@ async function onCsvFile(e) {
       const key = [rec.school_year, rec.grade, rec.class_no, rec.student_no].join("-");
       if (!validSeat(rec) || rec.name.length > 30 || seen.has(key)) errors.push(i + 2); else { seen.add(key); parsed.push(rec); }
     });
+    const old = parsed.filter((x) => x.school_year < schoolYear()).length, far = parsed.filter((x) => x.school_year > schoolYear() + 1).length;
+    if (old || far) return bad(`지금은 ${schoolYear()}학년도입니다. CSV의 학년도 칸을 ${schoolYear()} 또는 ${schoolYear() + 1}(으)로 고쳐 주세요. (맞지 않는 학생 ${old + far}명)`);
     state.importRows = parsed; renderAdmin();
     toast(errors.length ? `${parsed.length}명을 읽었습니다. 값이 잘못됐거나 중복된 ${errors.length}행은 뺐습니다: ${errors.slice(0, 10).join(", ")}행${errors.length > 10 ? " 등" : ""}` : `${parsed.length}명을 읽었습니다. 확인 후 등록하세요.`, errors.length ? "error" : "");
   } catch (err) { console.error(err); bad("파일을 읽지 못했습니다. CSV 파일인지 확인하세요."); }
@@ -1044,8 +1079,16 @@ window.addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); inst
 $("#btnInstall").addEventListener("click", async () => { if (!installPrompt) return; installPrompt.prompt(); await installPrompt.userChoice; installPrompt = null; $("#btnInstall").classList.add("hidden"); });
 window.addEventListener("appinstalled", () => $("#btnInstall").classList.add("hidden"));
 
-$("#lkYear").value = schoolYear();
-if (new Date().getMonth() < 2) $("#lkYearHint").textContent = `2월까지는 ${schoolYear()}학년도입니다.`;
+// 조회는 지금 운영 중인 학년도만 된다. 학년도는 서버에 물어보고, 서버 설정 전이면 날짜로 정한다.
+async function refreshLookupYear() {
+  let y = schoolYear();
+  if (DEMO) y = activeYear();
+  else if (sb) { const { data, error } = await sb.rpc("active_school_year"); if (!error) y = data; }
+  $("#lkYear").value = y || "";
+  $("#lkYearHint").textContent = y && kst().getUTCMonth() < 2 && y === schoolYear() ? `2월까지는 ${y}학년도입니다.` : "";
+  $("#lookupForm").classList.toggle("hidden", !y); $("#lkPause").classList.toggle("hidden", !!y);
+  if (!y) { clearLookup(); $("#lkPause").innerHTML = `<h2>${schoolYear()}학년도를 준비하고 있습니다</h2><p class="muted" style="margin-top:8px">새 학생 명단이 등록되면 다시 조회할 수 있습니다. 새 조회 코드는 학교에서 안내합니다.</p>`; }
+}
 $("#btnShowCode").addEventListener("click", (e) => { const i = $("#lkCode"), on = i.type === "password"; i.type = on ? "text" : "password"; e.target.textContent = on ? "숨기기" : "보기"; e.target.setAttribute("aria-pressed", on); });
 function clearLookup() {
   $("#lookupResult").innerHTML = ""; $("#lkCode").value = ""; for (const i of ["#lkGrade", "#lkClass", "#lkNo"]) $(i).value = ""; lookupAt = 0;
@@ -1195,8 +1238,16 @@ function checkIdle() {
   if (Date.now() - lastActive() > IDLE) { doLogout("60분 동안 사용하지 않아 로그아웃했습니다."); return false; }
   return true;
 }
-setInterval(checkIdle, 20000);
-document.addEventListener("visibilitychange", () => { if (!document.hidden) checkIdle(); });
+let dayYear = schoolYear();
+function checkYear() {
+  if (dayYear === schoolYear()) return;
+  dayYear = schoolYear(); refreshLookupYear();
+  if (view !== "appView") return;
+  closeModal(); if (askDone) askDone(false);
+  if (DEMO) renderAll(); else afterLogin();
+}
+setInterval(() => { checkIdle(); checkYear(); }, 20000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden && checkIdle()) checkYear(); });
 ["pointerdown", "keydown"].forEach((ev) => window.addEventListener(ev, () => { if (checkIdle()) touch(); }, { passive: true, capture: true }));
 $("#btnRecheck").addEventListener("click", afterLogin);
 
@@ -1222,6 +1273,10 @@ async function loadData() {
   ]);
   if (settings.error) throw settings.error;
   Object.assign(state, { students, rules, records, teachers, settings: settings.data });
+  if (!isAdmin()) { // 일반 교사 화면에는 지난 학년도 학생과 기록을 남기지 않는다.
+    const y = activeYear(); state.students = students.filter((s) => s.school_year === y);
+    const ids = new Set(state.students.map((s) => s.id)); state.records = records.filter((x) => ids.has(x.student_id));
+  }
   reindex();
 }
 async function afterLogin() {
